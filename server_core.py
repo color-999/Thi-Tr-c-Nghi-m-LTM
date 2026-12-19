@@ -212,6 +212,7 @@ class ExamServer:
         self.export_dir = Path(export_dir)
 
         self._lock = threading.RLock()
+        self._student_login_lock = threading.Lock()
         self._conns: dict[str, ClientConn] = {}
         self._online: dict[tuple[str, str], str] = {}      # (session_id, mssv) -> conn_id
         self._attempts: dict[str, dict[str, Any]] = {}      # attempt_id -> trạng thái RAM (TV4 dùng chung)
@@ -506,6 +507,13 @@ class ExamServer:
             self._login_supervisor(conn, msg, password)
             return
 
+        # Tuan tu hoa dang nhap thi sinh de tranh race condition.
+        with self._student_login_lock:
+            self._handle_login_serialized(conn, msg)
+
+    def _handle_login_serialized(self, conn: ClientConn, msg: dict[str, Any]) -> None:
+        password = msg.get("pass") if msg.get("pass") is not None else msg.get("password")
+
         mssv = str(msg.get("mssv") or "").strip()
         session_id = str(msg.get("session_id") or "").strip()
         if not mssv or not session_id or not isinstance(password, str) or not password:
@@ -529,6 +537,29 @@ class ExamServer:
         now = self.clock()
         # --- Kiem tra MSSV da co luot thi dang hoat dong ---
         session_status = str(sess.get("status") or "UNKNOWN").upper()
+
+        # Khong cho dang nhap de len ket noi dang hoat dong trong ca thi.
+        if session_status == "RUNNING":
+            with self._lock:
+                online_id = self._online.get((session_id, mssv))
+                online_conn = self._conns.get(online_id) if online_id else None
+                is_online = (
+                    online_id != conn.conn_id
+                    and online_conn is not None
+                    and not online_conn.closed.is_set()
+                )
+
+            if is_online:
+                conn.send(_err(
+                    ERR_EXAM_STATE,
+                    f"M? sinh vi?n {mssv} hi?n ?ang c? trong ph?ng thi ca {session_id}.",
+                    "LOGIN",
+                ))
+                logger.warning(
+                    "T? ch?i ??ng nh?p tr?ng ?ang ho?t ??ng: %s/%s t? %s",
+                    session_id, mssv, conn.ip,
+                )
+                return
 
         if session_status != "RUNNING":
             existing_attempt = self.db.find_attempt(session_id, mssv)
