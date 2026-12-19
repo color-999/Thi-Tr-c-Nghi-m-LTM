@@ -600,7 +600,7 @@ class CuaSoThi:
 
         self.btn_review_result = tk.Button(
             btn_row,
-            text="📘 Xem lại bài",
+            text="📘 Xem kết quả",
             width=16,
             bg="#0D9488",
             fg="#FFFFFF",
@@ -647,91 +647,104 @@ class CuaSoThi:
         ).pack(side="left")
 
     def _show_review_popup(self) -> None:
-        """Hiển thị đáp án đã chọn/đúng và điểm từng câu khi máy chủ cho phép."""
+        """Hiển thị kết quả từng câu dưới dạng thẻ trực quan, dễ theo dõi."""
         if not self.review_payload:
-            messagebox.showinfo("Xem lại bài", "Không có dữ liệu xem lại bài thi.")
+            messagebox.showinfo("Xem kết quả", "Không có dữ liệu kết quả chi tiết.")
             return
 
         win = tk.Toplevel(self.root)
-        win.title("Xem lại bài thi")
-        win.geometry("900x680")
-        win.minsize(700, 500)
+        win.title("Xem kết quả bài thi")
+        win.geometry("960x720")
+        win.minsize(760, 540)
         win.transient(self.root)
+        win.configure(bg=THEME["bg_main"])
 
-        header = tk.Frame(win, padx=14, pady=10)
-        header.pack(fill="x")
-        tk.Label(
-            header,
-            text="KẾT QUẢ CHI TIẾT BÀI THI",
-            font=("Segoe UI", 14, "bold"),
-            fg=THEME["accent"],
-        ).pack(anchor="w")
-        tk.Label(
-            header,
-            text="✓ Đúng  |  ✗ Sai  |  ★ Đáp án đúng nhưng bạn chưa chọn",
-            font=("Segoe UI", 9),
-            fg=THEME["text_muted"],
-        ).pack(anchor="w", pady=(4, 0))
+        header = tk.Frame(win, bg=THEME["bg_topbar"], padx=20, pady=14,
+                          highlightbackground=THEME["border"], highlightthickness=1)
+        header.pack(fill="x", padx=14, pady=(14, 8))
+        tk.Label(header, text="KẾT QUẢ CHI TIẾT BÀI THI", bg=THEME["bg_topbar"],
+                 fg=THEME["accent_hover"], font=("Segoe UI", 15, "bold")).pack(anchor="w")
+        tk.Label(header, text="✓ Đáp án đúng   ✗ Đáp án sai   ★ Đáp án đúng bạn chưa chọn",
+                 bg=THEME["bg_topbar"], fg=THEME["text_muted"],
+                 font=("Segoe UI", 9)).pack(anchor="w", pady=(5, 0))
 
-        body = tk.Frame(win, padx=14, pady=4)
-        body.pack(fill="both", expand=True)
-        text_box = tk.Text(body, wrap="word", font=("Segoe UI", 10), padx=12, pady=10)
-        scrollbar = ttk.Scrollbar(body, orient="vertical", command=text_box.yview)
-        text_box.configure(yscrollcommand=scrollbar.set)
+        body = tk.Frame(win, bg=THEME["bg_main"])
+        body.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+        canvas = tk.Canvas(body, bg=THEME["bg_main"], highlightthickness=0)
+        scrollbar = ttk.Scrollbar(body, orient="vertical", command=canvas.yview)
+        content = tk.Frame(canvas, bg=THEME["bg_main"])
+        window_id = canvas.create_window((0, 0), window=content, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side="right", fill="y")
-        text_box.pack(side="left", fill="both", expand=True)
+        canvas.pack(side="left", fill="both", expand=True)
+
+        def sync_scroll(_event: Any = None) -> None:
+            canvas.configure(scrollregion=canvas.bbox("all"))
+            canvas.itemconfigure(window_id, width=canvas.winfo_width())
+        content.bind("<Configure>", sync_scroll)
+        canvas.bind("<Configure>", sync_scroll)
 
         for index, question in enumerate(self.review_payload, start=1):
             earned = float(question.get("earned", 0.0))
             maximum = float(question.get("max_points", 0.0))
-            text_box.insert("end", f"CÂU {index} (Mã {question.get('qid')}) — {earned:.2f}/{maximum:.2f} điểm\n", "heading")
-            text_box.insert("end", f"{question.get('content', '')}\n")
-            selected = set(str(x) for x in question.get("selected", []))
-            correct = set(str(x) for x in question.get("correct", []))
+            is_correct_question = bool(question.get("is_correct"))
+            status_color = THEME["success"] if is_correct_question else THEME["danger"]
+            card = tk.Frame(content, bg=THEME["bg_card"], padx=16, pady=13,
+                            highlightbackground=THEME["border"], highlightthickness=1)
+            card.pack(fill="x", padx=3, pady=6)
+
+            title_row = tk.Frame(card, bg=THEME["bg_card"])
+            title_row.pack(fill="x", pady=(0, 8))
+            tk.Label(title_row, text=f"CÂU {index}  ·  MÃ {question.get('qid', '---')}",
+                     bg=THEME["bg_card"], fg=THEME["accent_hover"],
+                     font=("Segoe UI", 11, "bold")).pack(side="left")
+            tk.Label(title_row, text=f"{earned:.2f} / {maximum:.2f} điểm",
+                     bg=THEME["bg_card"], fg=status_color,
+                     font=("Segoe UI", 10, "bold")).pack(side="right")
+
+            tk.Label(card, text=str(question.get("content", "")), bg=THEME["bg_card"],
+                     fg=THEME["text_dark"], font=("Segoe UI", 10, "bold"),
+                     justify="left", anchor="w", wraplength=850).pack(fill="x", pady=(0, 9))
+
+            selected = {str(x) for x in question.get("selected", [])}
+            correct = {str(x) for x in question.get("correct", [])}
+            options = question.get("options", [])
             if not selected:
-                text_box.insert("end", "Bạn chưa chọn đáp án nào.\n", "muted")
+                tk.Label(card, text="Bạn chưa chọn đáp án nào.", bg=THEME["bg_card"],
+                         fg=THEME["text_muted"], font=("Segoe UI", 9, "italic")).pack(anchor="w", pady=3)
 
-            for option in question.get("options", []):
+            for option in options:
                 key = str(option.get("key", ""))
-                chosen = bool(option.get("selected"))
-                is_correct = bool(option.get("correct"))
+                chosen = bool(option.get("selected")) or key in selected
+                is_correct = bool(option.get("correct")) or key in correct
                 if chosen and is_correct:
-                    status = "✓ ĐÃ CHỌN – ĐÚNG"
-                elif chosen and not is_correct:
-                    status = "✗ ĐÃ CHỌN – SAI"
+                    label, bg, fg = "✓  ĐÃ CHỌN – ĐÚNG", "#F0FDF4", "#166534"
+                elif chosen:
+                    label, bg, fg = "✗  ĐÃ CHỌN – SAI", "#FEF2F2", "#991B1B"
                 elif is_correct:
-                    status = "★ ĐÁP ÁN ĐÚNG – BẠN CHƯA CHỌN"
+                    label, bg, fg = "★  ĐÁP ÁN ĐÚNG – BẠN CHƯA CHỌN", "#EFF6FF", "#1D4ED8"
                 else:
-                    status = "○ Không chọn"
-                line = f"   {key}. {option.get('text', '')} [{status}]"
-                if chosen and question.get("weights"):
-                    delta = float(option.get("points_delta", 0.0))
-                    line += f"  ({delta:+.2f} điểm)"
-                text_box.insert("end", line + "\n")
+                    label, bg, fg = "○  Không chọn", "#FFFFFF", THEME["text_muted"]
 
-            text_box.insert(
-                "end",
-                f"Kết luận: {'ĐÚNG HOÀN TOÀN' if question.get('is_correct') else 'CHƯA ĐÚNG HOÀN TOÀN'}"
-                f" | Điểm câu: {earned:.2f}/{maximum:.2f}\n",
-                "summary",
-            )
-            text_box.insert("end", "─" * 88 + "\n\n")
+                option_box = tk.Frame(card, bg=bg, padx=10, pady=7,
+                                      highlightbackground=THEME["border"], highlightthickness=1)
+                option_box.pack(fill="x", pady=3)
+                option_text = f"{key}. {option.get('text', '')}"
+                tk.Label(option_box, text=option_text, bg=bg, fg=THEME["text_dark"],
+                         font=("Segoe UI", 9), justify="left", anchor="w",
+                         wraplength=820).pack(fill="x", anchor="w")
+                tk.Label(option_box, text=label, bg=bg, fg=fg,
+                         font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(3, 0))
 
-        text_box.tag_configure("heading", font=("Segoe UI", 11, "bold"), foreground=THEME["accent"])
-        text_box.tag_configure("summary", font=("Segoe UI", 10, "bold"))
-        text_box.tag_configure("muted", foreground=THEME["text_muted"], font=("Segoe UI", 9, "italic"))
-        text_box.configure(state="disabled")
+            conclusion = "ĐÚNG HOÀN TOÀN" if is_correct_question else "CHƯA ĐÚNG HOÀN TOÀN"
+            tk.Label(card, text=f"Kết luận: {conclusion}     ·     Điểm câu: {earned:.2f}/{maximum:.2f}",
+                     bg=THEME["bg_card"], fg=status_color,
+                     font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(9, 0))
 
-        tk.Button(
-            win,
-            text="Đóng",
-            command=win.destroy,
-            bg=THEME["accent"],
-            fg="#FFFFFF",
-            relief="flat",
-            padx=24,
-            pady=7,
-        ).pack(pady=10)
+        tk.Button(win, text="Đóng", command=win.destroy, bg=THEME["accent"],
+                  fg="#FFFFFF", activebackground=THEME["accent_hover"],
+                  relief="flat", font=("Segoe UI", 10, "bold"),
+                  padx=28, pady=7, cursor="hand2").pack(pady=(0, 12))
 
     def _ve_trang_chu(self) -> None:
         """Đưa giao diện về màn hình đăng nhập và dọn trạng thái lượt thi vừa kết thúc."""
@@ -864,14 +877,14 @@ class CuaSoThi:
             self.lbl_result_title.config(
                 text="🎉 ĐÃ HOÀN THÀNH BÀI THI" if reason == "SUBMIT" else f"⏰ THU BÀI TỰ ĐỘNG ({reason})"
             )
-            result_text = f"• MSSV: {self.mssv}\\n• Mã ca: {self.session_id}\\n• Điểm tổng: {score}"
+            result_text = f"• MSSV: {self.mssv}\n• Mã ca: {self.session_id}\n• Điểm tổng: {score}"
             if review_allowed:
-                result_text += f"\\n• Số câu đúng hoàn toàn: {msg.get('correct', '---')}"
+                result_text += f"\n• Số câu đúng hoàn toàn: {msg.get('correct', '---')}"
                 if self.review_payload:
                     children = self.btn_review_result.master.winfo_children()
                     self.btn_review_result.pack(side="left", padx=(0, 10), before=children[1])
             else:
-                result_text += "\\nGiám thị không cho phép xem lại chi tiết bài thi."
+                result_text += "\nGiám thị không cho phép xem lại chi tiết bài thi."
             self.lbl_result_detail.config(text=result_text)
             self._show_screen(self.frame_result)
             return
