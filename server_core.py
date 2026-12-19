@@ -374,6 +374,7 @@ class ExamServer:
             self._cleanup(conn, reason)
 
     def _cleanup(self, conn: ClientConn, reason: str) -> None:
+        was_active_student = False
         with self._lock:
             if conn.cleaned:
                 return
@@ -383,6 +384,22 @@ class ExamServer:
                 key = (conn.session_id, conn.user_id)
                 if self._online.get(key) == conn.conn_id:
                     del self._online[key]
+                    was_active_student = True
+        if was_active_student and conn.user_id:
+            status_txt = (
+                "thoát khỏi phòng thi"
+                if reason == "QUIT"
+                else "mất nhịp tim (rớt mạng)"
+                if reason == "HEARTBEAT_TIMEOUT"
+                else "ngắt kết nối khỏi phòng thi"
+            )
+            self._notify_supervisors(
+                "DISCONNECTED",
+                f"{conn.user_id} {status_txt} ({conn.ip})",
+                session_id=conn.session_id,
+                mssv=conn.user_id,
+                reason=reason,
+            )
         with self._room_lock:
             out = handle_leave(self._room, conn.conn_id, reason=reason)
         self._room_dispatch(out)
