@@ -41,6 +41,7 @@ from csv_importer import parse_csv
 from db_manager import BANK_SESSION_ID, ExamDatabase
 from db_manager import TV5ExamDatabase as ExamStatsDB
 from db_manager import TV5ExamDatabase as ExamSubmissionDB
+from exam_generator import generate_exam
 from exam_logic import (
     RoomState,
     build_results_payload,
@@ -136,7 +137,8 @@ def init_test_schema(db_path: str) -> None:
                 start_time REAL,
                 scheduled_start REAL,
                 lock_ip INTEGER NOT NULL DEFAULT 0,
-                status TEXT NOT NULL
+                status TEXT NOT NULL,
+                review_enabled INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE TABLE questions (
@@ -227,11 +229,11 @@ class TestLTM17TV5Features(unittest.TestCase):
             )
             conn.executemany(
                 """
-                INSERT INTO questions(qid, session_id, chapter, level, q_type, content, correct_json, points, weights_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                INSERT INTO questions(qid, session_id, chapter, level, q_type, content, options_json, correct_json, points, weights_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 [
-                    (1, "CA01", "Chương 2", "Dễ", "single", "Cổng TCP mặc định nhóm 11?", '["9011"]', 2.0, None),
+                    (1, "CA01", "Chương 2", "Dễ", "single", "Cổng TCP mặc định nhóm 11?", '{"9011":"9011","8811":"8811"}', '["9011"]', 2.0, None),
                     (
                         2,
                         "CA01",
@@ -239,12 +241,13 @@ class TestLTM17TV5Features(unittest.TestCase):
                         "Trung bình",
                         "multiple",
                         "Chọn các giao thức tầng giao vận?",
+                        '{"TCP":"TCP","UDP":"UDP","IP":"IP"}',
                         '["TCP", "UDP"]',
                         4.0,
                         '{"TCP": 0.5, "UDP": 0.5, "IP": -0.25}',
                     ),
-                    (3, "CA01", "Chương 5", "Khó", "single", "Câu hỏi khó chưa ai làm?", '["A"]', 4.0, None),
-                    (4, "CA_EMPTY", "Chương 1", "Dễ", "single", "Câu mẫu ca trống?", '["B"]', 10.0, None),
+                    (3, "CA01", "Chương 5", "Khó", "single", "Câu hỏi khó chưa ai làm?", '{"A":"A","B":"B"}', '["A"]', 4.0, None),
+                    (4, "CA_EMPTY", "Chương 1", "Dễ", "single", "Câu mẫu ca trống?", '{"A":"A","B":"B"}', '["B"]', 10.0, None),
                 ],
             )
             conn.executemany(
@@ -264,16 +267,26 @@ class TestLTM17TV5Features(unittest.TestCase):
                     ("ATT01", 1, '["9011"]', 1, now - 100),
                     ("ATT01", 2, '["TCP", "UDP"]', 2, now - 80),
                     ("ATT02", 1, '["8811"]', 1, now - 90),
-                    ("ATT02", 2, '["TCP"]', 2, now - 70),
+                    ("ATT02", 2, '["TCP", "IP"]', 2, now - 70),
                     ("ATT03", 1, '["9011"]', 1, now - 50),
                 ],
             )
         conn.close()
 
     def test_01_grade_single_and_weighted_multiple(self) -> None:
-        q_single = {"qid": 1, "q_type": "single", "correct": ["9011"], "points": 2.0}
-        self.assertEqual(grade_question(q_single, ["9011"])["earned"], 2.0)
-        self.assertEqual(grade_question(q_single, ["8811"])["earned"], 0.0)
+        q_single = {
+            "qid": 1,
+            "q_type": "single",
+            "correct": ["9011"],
+            "points": 2.0
+        }
+
+        self.assertEqual(
+            grade_question(q_single, ["9011"])["earned"], 2.0
+        )
+        self.assertEqual(
+            grade_question(q_single, ["8811"])["earned"], 0.0
+        )
 
         q_multi = {
             "qid": 2,
@@ -282,13 +295,86 @@ class TestLTM17TV5Features(unittest.TestCase):
             "points": 4.0,
             "weights": {"TCP": 0.5, "UDP": 0.5, "IP": -0.25},
         }
-        self.assertEqual(grade_question(q_multi, ["TCP", "UDP"])["earned"], 4.0)
-        self.assertEqual(grade_question(q_multi, ["TCP", "IP"])["earned"], 1.0)
-        self.assertEqual(grade_question(q_multi, ["IP"])["earned"], 0.0)
 
-        graded_all = grade_attempt([q_single, q_multi], {1: ["9011"], 2: ["TCP", "UDP"]})
-        self.assertEqual(graded_all["score"], 6.0)
+        self.assertEqual(
+            grade_question(q_multi, ["TCP", "UDP"])["earned"], 4.0
+        )
+        self.assertEqual(
+            grade_question(q_multi, ["TCP", "IP"])["earned"], 1.0
+        )
+        self.assertEqual(
+            grade_question(q_multi, ["TCP"])["earned"], 2.0
+        )
+        self.assertEqual(
+            grade_question(q_multi, ["TCP", "UDP", "IP"])["earned"], 3.0
+        )
+        self.assertEqual(
+            grade_question(q_multi, ["IP"])["earned"], 0.0
+        )
+
+        graded_all = grade_attempt(
+            [q_single, q_multi],
+            {1: ["9011"], 2: ["TCP", "UDP"]}
+        )
+
+        self.assertEqual(graded_all["score"], 10.0)
         self.assertEqual(graded_all["correct"], 2)
+
+    def test_01a_generated_exam_points_normalized_to_ten(self) -> None:
+        bank = [
+            {"qid": 101, "chapter": "C1", "level": "De", "content": "Q1", "points": 1.0},
+            {"qid": 102, "chapter": "C1", "level": "De", "content": "Q2", "points": 2.0},
+            {"qid": 103, "chapter": "C1", "level": "De", "content": "Q3", "points": 3.0},
+        ]
+        generated = generate_exam(bank, {"*": {"*": 3}}, seed=7)
+        self.assertEqual(generated["total"], 3)
+        self.assertAlmostEqual(
+            sum(float(question["points"]) for question in generated["questions"]),
+            10.0,
+            places=4,
+        )
+
+    def test_01b_review_permission_and_saved_answer_details(self) -> None:
+        info = self.sub_db.get_session_info("CA01")
+        self.assertFalse(bool(info.get("review_enabled", 0)))
+        self.sub_db.set_session_review_enabled("CA01", True)
+        info_enabled = self.sub_db.get_session_info("CA01")
+        self.assertTrue(bool(info_enabled.get("review_enabled", 0)))
+
+        records = self.sub_db.get_attempt_review_data("ATT01", "CA01")
+        self.assertEqual(len(records), 3)
+        q2 = next(item for item in records if item["qid"] == 2)
+        self.assertEqual(set(q2["correct"]), {"TCP", "UDP"})
+        self.assertEqual(set(q2["selected"]), {"TCP", "UDP"})
+        self.assertIn("IP", q2["options"])
+
+        self.sub_db.set_session_review_enabled("CA01", False)
+        self.assertFalse(bool(self.sub_db.get_session_info("CA01").get("review_enabled", 0)))
+
+        # Kiểm tra payload gửi qua server: tắt quyền thì không được lộ details/đáp án.
+        server = ExamServer.__new__(ExamServer)
+        server.db = self.sub_db
+        disabled_payload = server._attach_student_review(
+            {"details": [{"qid": 1, "selected": ["9011"]}]}, "ATT01", "CA01"
+        )
+        self.assertFalse(disabled_payload["review_allowed"])
+        self.assertNotIn("details", disabled_payload)
+        self.assertNotIn("review", disabled_payload)
+
+        self.sub_db.set_session_review_enabled("CA01", True)
+        enabled_payload = server._attach_student_review({}, "ATT02", "CA01")
+        self.assertTrue(enabled_payload["review_allowed"])
+        weighted = next(item for item in enabled_payload["review"] if item["qid"] == 2)
+        ip_option = next(item for item in weighted["options"] if item["key"] == "IP")
+        udp_option = next(item for item in weighted["options"] if item["key"] == "UDP")
+        self.assertTrue(ip_option["selected"])
+        self.assertFalse(ip_option["correct"])
+        self.assertEqual(ip_option["points_delta"], -1.0)
+        self.assertFalse(udp_option["selected"])
+        self.assertTrue(udp_option["correct"])
+        unanswered = next(item for item in enabled_payload["review"] if item["qid"] == 3)
+        self.assertEqual(unanswered["selected"], [])
+        self.assertIn("A", unanswered["correct"])
 
     def test_02_manual_submit_and_lock_duplicate(self) -> None:
         res = handle_submit(self.sub_db, "ATT01")
@@ -678,9 +764,19 @@ class TestLTM17ProtocolAndNetwork(unittest.TestCase):
         self.assertEqual(anon.recv_until({"ERROR"})["code"], ERR_OUT_OF_SEQUENCE)
 
         stu, _, _ = self._login_student("3120224100", "CA01", "123456")
-        for cmd in ("MONITOR", "EXTEND", "KICK", "GENERATE_EXAM", "ALLOW_SWITCH", "IMPORT_STUDENTS"):
+        for cmd in ("MONITOR", "EXTEND", "KICK", "GENERATE_EXAM", "ALLOW_SWITCH", "IMPORT_STUDENTS", "SET_REVIEW"):
             stu.send({"type": cmd, "session_id": "CA01"})
             self.assertEqual(stu.recv_until({"ERROR"})["code"], ERR_PERMISSION)
+
+        sup = self._login_supervisor()
+        sup.send({"type": "SET_REVIEW", "session_id": "CA01", "review_enabled": True})
+        enabled = sup.recv_until({"SESSION_REVIEW_UPDATED"})
+        self.assertTrue(enabled["review_enabled"])
+        self.assertTrue(bool(self.db.get_session_info("CA01").get("review_enabled", 0)))
+        sup.send({"type": "SET_REVIEW", "session_id": "CA01", "review_enabled": False})
+        disabled = sup.recv_until({"SESSION_REVIEW_UPDATED"})
+        self.assertFalse(disabled["review_enabled"])
+        self.assertFalse(bool(self.db.get_session_info("CA01").get("review_enabled", 0)))
 
     def test_18_concurrent_students_and_abrupt_disconnect(self) -> None:
         errors: list[str] = []

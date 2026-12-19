@@ -248,70 +248,30 @@ def _normalize_selected(selected: Any) -> list[str]:
 
 
 def grade_question(question: dict[str, Any], selected: Any) -> dict[str, Any]:
+    """Cham diem chinh xac va ho tro trong so dap an."""
     qid = int(question["qid"])
     max_points = float(question.get("points", 1.0))
-    q_type = str(question.get("q_type", "single")).lower()
-    correct_list = [
-        str(x).strip()
-        for x in (question.get("correct") or [])
-        if str(x).strip() != ""
-    ]
-    correct_set = set(correct_list)
-    weights: dict[str, float] = question.get("weights") or {}
+    correct_set = set(_normalize_selected(question.get("correct")))
+    chosen_set = set(_normalize_selected(selected))
+    weights = question.get("weights") or {}
 
-    chosen_list = _normalize_selected(selected)
-    chosen_set = set(chosen_list)
+    is_correct = bool(correct_set) and chosen_set == correct_set
 
     if not chosen_set:
-        return {
-            "qid": qid,
-            "earned": 0.0,
-            "max_points": max_points,
-            "is_correct": False,
-            "answered": False,
-            "selected": [],
-        }
+        earned = 0.0
+    elif weights:
+        ratio = sum(float(weights.get(opt, 0.0)) for opt in chosen_set)
+        ratio = max(0.0, min(1.0, ratio))
+        earned = round(max_points * ratio, 4)
+    else:
+        earned = round(max_points, 4) if is_correct else 0.0
 
-    if weights:
-        raw_ratio = sum(float(weights.get(opt, 0.0)) for opt in chosen_set)
-        clamped_ratio = max(0.0, min(1.0, raw_ratio))
-        earned = round(max_points * clamped_ratio, 4)
-        is_correct = chosen_set == correct_set and earned >= round(max_points, 4)
-        return {
-            "qid": qid,
-            "earned": earned,
-            "max_points": max_points,
-            "is_correct": is_correct,
-            "answered": True,
-            "selected": sorted(chosen_set),
-        }
-
-    if q_type in {"multiple", "multi", "checkbox", "weighted"} or len(correct_set) > 1:
-        if not correct_set:
-            earned = 0.0
-        else:
-            hits = len(chosen_set & correct_set)
-            wrong_picks = len(chosen_set - correct_set)
-            ratio = max(0.0, (hits - wrong_picks) / len(correct_set))
-            earned = round(max_points * ratio, 4)
-        is_correct = (chosen_set == correct_set) and len(correct_set) > 0
-        return {
-            "qid": qid,
-            "earned": earned,
-            "max_points": max_points,
-            "is_correct": is_correct,
-            "answered": True,
-            "selected": sorted(chosen_set),
-        }
-
-    is_correct = len(chosen_set) == 1 and chosen_set == correct_set
-    earned = round(max_points, 4) if is_correct else 0.0
     return {
         "qid": qid,
         "earned": earned,
         "max_points": max_points,
         "is_correct": is_correct,
-        "answered": True,
+        "answered": bool(chosen_set),
         "selected": sorted(chosen_set),
     }
 
@@ -320,6 +280,7 @@ def grade_attempt(
     questions: list[dict[str, Any]],
     saved_answers: dict[int, Any],
 ) -> dict[str, Any]:
+    """Tinh tong diem theo diem tung cau va quy ve thang 10."""
     total_score = 0.0
     max_score = 0.0
     correct_count = 0
@@ -327,17 +288,21 @@ def grade_attempt(
 
     for q in questions:
         qid = int(q["qid"])
-        res = grade_question(q, saved_answers.get(qid, []))
+        selected = saved_answers.get(qid, saved_answers.get(str(qid), []))
+        res = grade_question(q, selected)
+
         total_score += float(res["earned"])
         max_score += float(res["max_points"])
+
         if res["is_correct"]:
             correct_count += 1
+
         details.append(res)
 
-    normalized_score = round((total_score / max_score) * 10.0, 2) if max_score > 0 else 0.0
+    score = round(10.0 * total_score / max_score, 2) if max_score > 0 else 0.0
 
     return {
-        "score": normalized_score,
+        "score": score,
         "max_score": 10.0,
         "correct": correct_count,
         "total_questions": len(questions),

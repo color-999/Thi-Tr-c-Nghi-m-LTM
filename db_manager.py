@@ -173,6 +173,52 @@ class TV5ExamDatabase:
         }
         return questions, saved_answers
 
+    def get_attempt_review_data(
+        self, attempt_id: str, session_id: str
+    ) -> list[dict[str, Any]]:
+        """Lấy nội dung câu hỏi, lựa chọn, đáp án đúng và câu trả lời đã lưu.
+        Chỉ server gọi hàm này sau khi xác nhận quyền review của ca thi.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT q.qid, q.q_type, q.content, q.options_json, q.correct_json,
+                       COALESCE(q.points, 1.0) AS points, q.weights_json,
+                       a.selected_json
+                FROM questions q
+                LEFT JOIN answers a
+                  ON a.qid = q.qid AND a.attempt_id = ?
+                WHERE q.session_id = ?
+                ORDER BY q.qid ASC;
+                """,
+                (attempt_id, session_id),
+            ).fetchall()
+
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            try:
+                weights = self._parse_weights(item.get("weights_json"))
+            except (ValueError, TypeError, json.JSONDecodeError):
+                weights = {}
+            try:
+                options = json.loads(item.get("options_json") or "{}")
+                if not isinstance(options, (dict, list)):
+                    options = {}
+            except (TypeError, json.JSONDecodeError):
+                options = {}
+            result.append({
+                "qid": int(item["qid"]),
+                "q_type": str(item.get("q_type") or "single").lower(),
+                "content": str(item.get("content") or ""),
+                "options": options,
+                "correct": self._parse_json_list(item.get("correct_json")),
+                "points": float(item.get("points") or 0.0),
+                "weights": weights or {},
+                "selected": self._parse_json_list(item.get("selected_json")),
+            })
+        return result
+
     def finalize_attempt_idempotent(
         self,
         attempt_id: str,
@@ -242,6 +288,19 @@ class TV5ExamDatabase:
                     "submitted_at": updated["submitted_at"],
                 }
 
+    # --- Quyền xem lại bài sau thi ---
+    def set_session_review_enabled(self, session_id: str, enabled: bool) -> dict[str, Any] | None:
+        """Bật/tắt quyền xem lại bài sau thi cho toàn bộ thí sinh của ca."""
+        with self._lock:
+            with self._conn:
+                cur = self._conn.execute(
+                    "UPDATE exam_sessions SET review_enabled = ? WHERE session_id = ?;",
+                    (1 if enabled else 0, session_id),
+                )
+                if cur.rowcount == 0:
+                    return None
+        return self.get_session_info(session_id)
+
     # --- F13: Thống kê bảng điểm & từng câu hỏi ---
     def get_session_info(self, session_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -251,10 +310,11 @@ class TV5ExamDatabase:
             }
             sched_expr = "scheduled_start" if "scheduled_start" in cols else "NULL AS scheduled_start"
             lock_expr = "COALESCE(lock_ip, 0) AS lock_ip" if "lock_ip" in cols else "0 AS lock_ip"
+            review_expr = "COALESCE(review_enabled, 0) AS review_enabled" if "review_enabled" in cols else "0 AS review_enabled"
             row = self._conn.execute(
                 f"""
                 SELECT session_id, title, duration_sec, start_time, status,
-                       {sched_expr}, {lock_expr}
+                       {sched_expr}, {lock_expr}, {review_expr}
                 FROM exam_sessions
                 WHERE session_id = ?;
                 """,
@@ -592,6 +652,7 @@ class ExamDatabase(TV5ExamDatabase):
             self._ensure_column_locked("exam_sessions", "pass_salt", "TEXT")
             self._ensure_column_locked("exam_sessions", "scheduled_start", "REAL")
             self._ensure_column_locked("exam_sessions", "lock_ip", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column_locked("exam_sessions", "review_enabled", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column_locked("attempts", "shuffle_seed", "INTEGER")
             self._ensure_column_locked("attempts", "extra_sec", "INTEGER DEFAULT 0")
             self._ensure_column_locked("attempts", "last_ip", "TEXT")
@@ -623,6 +684,7 @@ class ExamDatabase(TV5ExamDatabase):
         status: str = "WAITING",
         scheduled_start: float | None = None,
         lock_ip: bool = False,
+        review_enabled: bool = False,
     ) -> None:
         """Tạo/cập nhật ca thi; mật khẩu ca chỉ lưu dạng hash PBKDF2 + salt."""
         clean_status = str(status).upper()
@@ -634,15 +696,16 @@ class ExamDatabase(TV5ExamDatabase):
         start_ts = time.time() if clean_status == "RUNNING" else None
         sched_ts = float(scheduled_start) if scheduled_start is not None else None
         lock_flag = 1 if lock_ip else 0
+        review_flag = 1 if review_enabled else 0
         with self._lock:
             with self._conn:
                 self._conn.execute(
                     """
                     INSERT INTO exam_sessions(
                         session_id, title, pass_hash, pass_salt, duration_sec,
-                        start_time, scheduled_start, lock_ip, status
+                        start_time, scheduled_start, lock_ip, status, review_enabled
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(session_id) DO UPDATE SET
                         title = excluded.title,
                         pass_hash = excluded.pass_hash,
@@ -651,9 +714,10 @@ class ExamDatabase(TV5ExamDatabase):
                         scheduled_start = excluded.scheduled_start,
                         lock_ip = excluded.lock_ip,
                         status = excluded.status,
+                        review_enabled = excluded.review_enabled,
                         start_time = COALESCE(exam_sessions.start_time, excluded.start_time);
                     """,
-                    (session_id, title, p_hash, p_salt, int(duration_sec), start_ts, sched_ts, lock_flag, clean_status),
+                    (session_id, title, p_hash, p_salt, int(duration_sec), start_ts, sched_ts, lock_flag, clean_status, review_flag),
                 )
 
     def set_session_lock_ip(self, session_id: str, lock_ip: bool) -> dict[str, Any] | None:
@@ -722,6 +786,7 @@ class ExamDatabase(TV5ExamDatabase):
                 """
                 SELECT s.session_id, s.title, s.duration_sec, s.start_time,
                        s.scheduled_start, COALESCE(s.lock_ip, 0) AS lock_ip, s.status,
+                       COALESCE(s.review_enabled, 0) AS review_enabled,
                        (SELECT COUNT(*) FROM questions q WHERE q.session_id = s.session_id) AS question_count,
                        (SELECT COUNT(*) FROM attempts a WHERE a.session_id = s.session_id) AS attempt_count
                 FROM exam_sessions s

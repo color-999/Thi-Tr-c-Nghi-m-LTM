@@ -2,19 +2,19 @@
 
 Người thực hiện:
 - [TV3 - Ngô Nguyên Ngọc - 3120224100 - Nhóm trưởng]:
-  - Đăng nhập Giám thị (PBKDF2-HMAC qua Server), dò Server LAN (UDP Broadcast 8011)
+  * Đăng nhập Giám thị (PBKDF2-HMAC qua Server), dò Server LAN (UDP Broadcast 8011)
     hoặc nhập IP/Port thủ công, tự động đăng nhập lại & khôi phục MONITOR khi reconnect.
-- Giám sát ca thi trực tiếp (MONITOR_DATA cập nhật mỗi 2s + đếm ngược mượt trên UI).
-- Gia hạn giờ (EXTEND cho 1 thí sinh đang chọn hoặc cả ca thi, giới hạn MAX_EXTEND_SEC).
-- Đình chỉ thi & thu bài (KICK kèm lý do, xác nhận trước khi thực hiện).
-- Điều khiển ca thi (SESSION_CTRL: OPEN / WAIT / CLOSE), xem bảng điểm (RESULTS)
+  * Giám sát ca thi trực tiếp (MONITOR_DATA cập nhật mỗi 2s + đếm ngược mượt trên UI).
+  * Gia hạn giờ (EXTEND cho 1 thí sinh đang chọn hoặc cả ca thi, giới hạn MAX_EXTEND_SEC).
+  * Đình chỉ thi & thu bài (KICK kèm lý do, xác nhận trước khi thực hiện).
+  * Điều khiển ca thi (SESSION_CTRL: OPEN / WAIT / CLOSE), xem bảng điểm (RESULTS)
     và xuất báo cáo CSV trên Server (EXPORT).
-- Nhật ký sự kiện trực tiếp (SESSION_REPLACED, LOGIN, SUBMITTED, TIMEOUT, KICK, EXTEND)
+  * Nhật ký sự kiện trực tiếp (SESSION_REPLACED, LOGIN, SUBMITTED, TIMEOUT, KICK, EXTEND)
     và khung Chat phòng thi (CHAT_PUBLIC / CHAT_PRIVATE).
-- Hỗ trợ cờ --selftest để kiểm thử tự động không cần cửa sổ đồ họa.
-- [TV2 - Lê Minh Quân]:
-- Tích hợp chức năng nhập ngân hàng câu hỏi từ file GIFT/CSV.
-- Hỗ trợ tạo đề thi theo ma trận chương và mức độ câu hỏi.
+  * Hỗ trợ cờ --selftest để kiểm thử tự động không cần cửa sổ đồ họa.
+  - [TV2 - Lê Minh Quân]:
+  * Tích hợp chức năng nhập ngân hàng câu hỏi từ file GIFT/CSV.
+  * Hỗ trợ tạo đề thi theo ma trận chương và mức độ câu hỏi.
 
 Lệnh chạy giao diện:
     python supervisor_gui.py --host 127.0.0.1 --port 9011 --udp-port 8011
@@ -431,6 +431,7 @@ class SupervisorWindow:
         btn_specs = [
             ("Làm mới DS ca", THEME["accent_soft"], THEME["accent_hover"], self._cmd_list_sessions),
             ("Theo dõi (MONITOR)", THEME["accent"], "#FFFFFF", self._cmd_monitor),
+            ("Quyền xem lại bài", "#0D9488", "#FFFFFF", self._cmd_toggle_review),
             ("Mở ca (OPEN)", "#16A34A", "#FFFFFF", lambda: self._cmd_session_ctrl("OPEN")),
             ("Tạm chờ (WAIT)", "#D97706", "#FFFFFF", lambda: self._cmd_session_ctrl("WAIT")),
             ("Đóng ca (CLOSE)", "#DC2626", "#FFFFFF", lambda: self._cmd_session_ctrl("CLOSE")),
@@ -774,15 +775,18 @@ class SupervisorWindow:
         status = "---"
         q_count = "-"
         lock_ip = False
+        review_enabled = False
         for s in self.sessions:
             if s.get("session_id") == sid:
                 status = str(s.get("status") or "---")
                 q_count = str(s.get("question_count", "-"))
                 lock_ip = bool(s.get("lock_ip"))
+                review_enabled = bool(s.get("review_enabled", 0))
                 break
         color = THEME["success"] if status == "RUNNING" else THEME["warning"] if status == "WAITING" else THEME["danger"]
         ip_tag = " [Khóa IP]" if lock_ip else ""
-        self.lbl_session_status.config(text=f"Trạng thái: {status}{ip_tag}", fg=color)
+        review_tag = " [Cho xem lại]" if review_enabled else " [Ẩn đáp án]"
+        self.lbl_session_status.config(text=f"Trạng thái: {status}{ip_tag}{review_tag}", fg=color)
         if hasattr(self, "lbl_question_count"):
             self.lbl_question_count.config(text=f"Đề ca ({sid or '-'}): {q_count} câu")
 
@@ -794,6 +798,35 @@ class SupervisorWindow:
                 pass
         if hasattr(self, "lbl_bank_count"):
             self.lbl_bank_count.config(text=f"Kho (BANK): {self._bank_count} câu")
+
+    def _cmd_toggle_review(self) -> None:
+        sid = self._selected_session_id()
+        if not sid:
+            messagebox.showinfo("Chọn ca thi", "Vui lòng chọn ca thi cần cấu hình.")
+            return
+        current = False
+        for item in self.sessions:
+            if str(item.get("session_id")) == sid:
+                current = bool(item.get("review_enabled", 0))
+                break
+        desired = not current
+        action = "BẬT" if desired else "TẮT"
+        explanation = (
+            "Thí sinh sẽ được xem lại câu hỏi, đáp án đã chọn, đáp án đúng/sai và điểm từng câu."
+            if desired
+            else "Thí sinh chỉ xem được điểm tổng; đáp án và chi tiết từng câu sẽ không được gửi."
+        )
+        if not messagebox.askyesno(
+            f"{action} quyền xem lại bài",
+            f"{action} quyền xem lại cho ca {sid}?\\n\\n{explanation}",
+        ):
+            return
+        self._send({
+            "type": "SET_REVIEW",
+            "cmd": "SET_REVIEW",
+            "session_id": sid,
+            "review_enabled": desired,
+        })
 
     def _cmd_list_sessions(self) -> None:
         if self._send({"type": "LIST_SESSIONS", "cmd": "LIST_SESSIONS"}):
@@ -929,7 +962,7 @@ class SupervisorWindow:
     def _open_create_session_dialog(self) -> None:
         win = tk.Toplevel(self.root)
         win.title("Tạo / Cập nhật ca thi")
-        win.geometry("480x410")
+        win.geometry("500x500")
         win.resizable(False, False)
         win.transient(self.root)
 
@@ -963,7 +996,9 @@ class SupervisorWindow:
             row=6, column=1, **pad
         )
 
-        tk.Label(win, text="Số câu hỏi cho ca (0 = chưa sinh đề):", font=("Segoe UI", 9, "bold")).grid(row=7, column=0, sticky="w", **pad)
+        tk.Label(win, text="Số câu hỏi cho ca (0 = chưa sinh đề):", font=("Segoe UI", 9, "bold")).grid(
+            row=7, column=0, sticky="w", **pad
+        )
         v_question_count = tk.StringVar(value="0")
         tk.Entry(win, textvariable=v_question_count, width=30).grid(row=7, column=1, **pad)
 
@@ -974,6 +1009,16 @@ class SupervisorWindow:
             variable=v_lock_ip,
             font=("Segoe UI", 9),
         ).grid(row=8, column=0, columnspan=2, sticky="w", padx=10, pady=4)
+
+        v_review_enabled = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            win,
+            text="Cho phép thí sinh xem lại bài sau khi nộp (đáp án đúng/sai và điểm từng câu)",
+            variable=v_review_enabled,
+            font=("Segoe UI", 9),
+            wraplength=460,
+            justify="left",
+        ).grid(row=9, column=0, columnspan=2, sticky="w", padx=10, pady=5)
 
         def submit() -> None:
             sid = v_sid.get().strip()
@@ -1006,6 +1051,7 @@ class SupervisorWindow:
                 "duration_sec": dur_sec,
                 "status": v_status.get(),
                 "lock_ip": bool(v_lock_ip.get()),
+                "review_enabled": bool(v_review_enabled.get()),
             }
             if sched_txt:
                 payload["scheduled_start"] = sched_txt
@@ -1026,7 +1072,7 @@ class SupervisorWindow:
             pady=6,
             cursor="hand2",
             command=submit,
-        ).grid(row=9, column=0, columnspan=2, pady=12)
+        ).grid(row=10, column=0, columnspan=2, pady=12)
 
     def _cmd_import_questions(self) -> None:
         path_str = filedialog.askopenfilename(
@@ -1125,7 +1171,7 @@ class SupervisorWindow:
                 win.destroy(),
                 self._send({"type": "QUESTION_SUMMARY", "cmd": "QUESTION_SUMMARY", "session_id": v_src.get()}),
             ),
-        ).grid(row=1, column=2, columnspan=2, sticky="w", padx=12)
+        ).grid(row=2, column=2, columnspan=2, sticky="w", padx=12)
 
         tk.Label(
             win,
@@ -1163,7 +1209,6 @@ class SupervisorWindow:
                 return
             if requested_count > 0:
                 matrix = {"*": {"*": requested_count}}
-
             payload: dict[str, Any] = {
                 "type": "GENERATE_EXAM",
                 "cmd": "GENERATE_EXAM",
@@ -1561,6 +1606,19 @@ class SupervisorWindow:
             messagebox.showinfo("Xuất báo cáo CSV", f"Đã xuất file báo cáo trên máy Server:\n{path}")
             return
 
+        if mtype == "SESSION_REVIEW_UPDATED":
+            sid = str(msg.get("session_id") or "")
+            enabled = bool(msg.get("review_enabled", False))
+            for item in self.sessions:
+                if str(item.get("session_id")) == sid:
+                    item["review_enabled"] = enabled
+            self._update_session_status_label()
+            messagebox.showinfo(
+                "Đã cập nhật quyền xem lại",
+                f"Ca {sid}: {'ĐÃ BẬT' if enabled else 'ĐÃ TẮT'} quyền xem lại bài.",
+            )
+            return
+
         if mtype == "SESSION_CREATED":
             self._update_sessions_combo(msg.get("sessions") or [])
             if "bank_count" in msg:
@@ -1603,7 +1661,7 @@ class SupervisorWindow:
             messagebox.showinfo("Nhập câu hỏi thành công", detail)
             if self._pending_create_exam_count > 0 and self._pending_create_exam_session:
                 target_sid = self._pending_create_exam_session
-                req_cnt = self._pending_create_exam_count
+                requested_count = self._pending_create_exam_count
                 self._pending_create_exam_count = 0
                 self._pending_create_exam_session = ""
                 self._send({
@@ -1611,7 +1669,7 @@ class SupervisorWindow:
                     "cmd": "GENERATE_EXAM",
                     "session_id": target_sid,
                     "source_session_id": "BANK",
-                    "matrix": {"*": {"*": req_cnt}},
+                    "matrix": {"*": {"*": requested_count}},
                 })
             return
 
@@ -1622,7 +1680,7 @@ class SupervisorWindow:
                 if self._matrix_dialog_target:
                     self._show_generate_matrix_popup(msg)
                 return
-            if sid_sum:
+            if sid_sum and sid_sum != "BANK":
                 for item in self.sessions:
                     if item.get("session_id") == sid_sum:
                         item["question_count"] = int(msg.get("question_count") or 0)
@@ -1785,8 +1843,6 @@ def run_supervisor_selftest() -> int:
     assert format_mmss(3661) == "01:01:01"
     print("[SELFTEST] Supervisor GUI + TV3 backend OK!")
     return 0
-
-
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="LTM17 - Giao diện Giám thị (TV3 - Ngô Nguyên Ngọc)")
     parser.add_argument("--host", default=DEFAULT_CLIENT_HOST, help="Địa chỉ Server (mặc định 127.0.0.1)")

@@ -598,6 +598,24 @@ class CuaSoThi:
         btn_row = tk.Frame(box, bg=THEME["bg_card"])
         btn_row.pack(pady=(14, 0))
 
+        self.btn_review_result = tk.Button(
+            btn_row,
+            text="📘 Xem lại bài",
+            width=16,
+            bg="#0D9488",
+            fg="#FFFFFF",
+            activebackground="#0F766E",
+            activeforeground="#FFFFFF",
+            font=("Segoe UI", 10, "bold"),
+            relief="flat",
+            pady=7,
+            cursor="hand2",
+            command=self._show_review_popup,
+        )
+        self.btn_review_result.pack(side="left", padx=(0, 10))
+        self.btn_review_result.pack_forget()
+        self.review_payload: list[dict[str, Any]] | None = None
+
         tk.Button(
             btn_row,
             text="🏠 Quay về trang chủ",
@@ -627,6 +645,93 @@ class CuaSoThi:
             cursor="hand2",
             command=self.thoat,
         ).pack(side="left")
+
+    def _show_review_popup(self) -> None:
+        """Hiển thị đáp án đã chọn/đúng và điểm từng câu khi máy chủ cho phép."""
+        if not self.review_payload:
+            messagebox.showinfo("Xem lại bài", "Không có dữ liệu xem lại bài thi.")
+            return
+
+        win = tk.Toplevel(self.root)
+        win.title("Xem lại bài thi")
+        win.geometry("900x680")
+        win.minsize(700, 500)
+        win.transient(self.root)
+
+        header = tk.Frame(win, padx=14, pady=10)
+        header.pack(fill="x")
+        tk.Label(
+            header,
+            text="KẾT QUẢ CHI TIẾT BÀI THI",
+            font=("Segoe UI", 14, "bold"),
+            fg=THEME["accent"],
+        ).pack(anchor="w")
+        tk.Label(
+            header,
+            text="✓ Đúng  |  ✗ Sai  |  ★ Đáp án đúng nhưng bạn chưa chọn",
+            font=("Segoe UI", 9),
+            fg=THEME["text_muted"],
+        ).pack(anchor="w", pady=(4, 0))
+
+        body = tk.Frame(win, padx=14, pady=4)
+        body.pack(fill="both", expand=True)
+        text_box = tk.Text(body, wrap="word", font=("Segoe UI", 10), padx=12, pady=10)
+        scrollbar = ttk.Scrollbar(body, orient="vertical", command=text_box.yview)
+        text_box.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        text_box.pack(side="left", fill="both", expand=True)
+
+        for index, question in enumerate(self.review_payload, start=1):
+            earned = float(question.get("earned", 0.0))
+            maximum = float(question.get("max_points", 0.0))
+            text_box.insert("end", f"CÂU {index} (Mã {question.get('qid')}) — {earned:.2f}/{maximum:.2f} điểm\n", "heading")
+            text_box.insert("end", f"{question.get('content', '')}\n")
+            selected = set(str(x) for x in question.get("selected", []))
+            correct = set(str(x) for x in question.get("correct", []))
+            if not selected:
+                text_box.insert("end", "Bạn chưa chọn đáp án nào.\n", "muted")
+
+            for option in question.get("options", []):
+                key = str(option.get("key", ""))
+                chosen = bool(option.get("selected"))
+                is_correct = bool(option.get("correct"))
+                if chosen and is_correct:
+                    status = "✓ ĐÃ CHỌN – ĐÚNG"
+                elif chosen and not is_correct:
+                    status = "✗ ĐÃ CHỌN – SAI"
+                elif is_correct:
+                    status = "★ ĐÁP ÁN ĐÚNG – BẠN CHƯA CHỌN"
+                else:
+                    status = "○ Không chọn"
+                line = f"   {key}. {option.get('text', '')} [{status}]"
+                if chosen and question.get("weights"):
+                    delta = float(option.get("points_delta", 0.0))
+                    line += f"  ({delta:+.2f} điểm)"
+                text_box.insert("end", line + "\n")
+
+            text_box.insert(
+                "end",
+                f"Kết luận: {'ĐÚNG HOÀN TOÀN' if question.get('is_correct') else 'CHƯA ĐÚNG HOÀN TOÀN'}"
+                f" | Điểm câu: {earned:.2f}/{maximum:.2f}\n",
+                "summary",
+            )
+            text_box.insert("end", "─" * 88 + "\n\n")
+
+        text_box.tag_configure("heading", font=("Segoe UI", 11, "bold"), foreground=THEME["accent"])
+        text_box.tag_configure("summary", font=("Segoe UI", 10, "bold"))
+        text_box.tag_configure("muted", foreground=THEME["text_muted"], font=("Segoe UI", 9, "italic"))
+        text_box.configure(state="disabled")
+
+        tk.Button(
+            win,
+            text="Đóng",
+            command=win.destroy,
+            bg=THEME["accent"],
+            fg="#FFFFFF",
+            relief="flat",
+            padx=24,
+            pady=7,
+        ).pack(pady=10)
 
     def _ve_trang_chu(self) -> None:
         """Đưa giao diện về màn hình đăng nhập và dọn trạng thái lượt thi vừa kết thúc."""
@@ -753,13 +858,21 @@ class CuaSoThi:
                 self.mang = None
             reason = str(msg.get("reason") or "SUBMIT")
             score = msg.get("score", "---")
-            correct = msg.get("correct", "---")
+            review_allowed = bool(msg.get("review_allowed", False))
+            self.review_payload = msg.get("review") if review_allowed else None
+            self.btn_review_result.pack_forget()
             self.lbl_result_title.config(
                 text="🎉 ĐÃ HOÀN THÀNH BÀI THI" if reason == "SUBMIT" else f"⏰ THU BÀI TỰ ĐỘNG ({reason})"
             )
-            self.lbl_result_detail.config(
-                text=f"• MSSV: {self.mssv}\n• Mã ca: {self.session_id}\n• Số câu đúng: {correct}\n• Điểm số: {score}"
-            )
+            result_text = f"• MSSV: {self.mssv}\\n• Mã ca: {self.session_id}\\n• Điểm tổng: {score}"
+            if review_allowed:
+                result_text += f"\\n• Số câu đúng hoàn toàn: {msg.get('correct', '---')}"
+                if self.review_payload:
+                    children = self.btn_review_result.master.winfo_children()
+                    self.btn_review_result.pack(side="left", padx=(0, 10), before=children[1])
+            else:
+                result_text += "\\nGiám thị không cho phép xem lại chi tiết bài thi."
+            self.lbl_result_detail.config(text=result_text)
             self._show_screen(self.frame_result)
             return
 
