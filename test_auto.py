@@ -607,32 +607,114 @@ class TestLTM17ProtocolAndNetwork(unittest.TestCase):
         self.assertEqual(bad.recv_until({"ERROR"})["code"], ERR_LIMIT_EXCEEDED)
 
     def test_11_duplicate_session_replaced_and_ip_switch_permission(self) -> None:
-        c1, _ok1, _ex1 = self._login_student("3120224100", "CA01", "123456")
-        c2, _ok2, _ex2 = self._login_student("3120224100", "CA01", "123456")
-        replaced = c1.recv_until({"SESSION_REPLACED"})
-        self.assertEqual(replaced["code"], ERR_SESSION_REPLACED)
-        c2.close()
+        # May thu nhat dang nhap thanh cong.
+        c1, ok1, _ex1 = self._login_student("3120224100", "CA01", "123456")
 
-        # Kiểm tra khóa IP khác và giám thị ALLOW_SWITCH
+        # May thu hai dung cung MSSV phai bi tu choi.
+        c2 = self._connect()
+        c2.send({
+            "type": "LOGIN",
+            "role": "student",
+            "mssv": "3120224100",
+            "session_id": "CA01",
+            "pass": "123456",
+        })
+
+        err = c2.recv_until({"ERROR"})
+        self.assertEqual(err["code"], ERR_EXAM_STATE)
+        self.assertIn("?ang c? trong ph?ng thi", err["message"])
+
+        # May thu nhat van hoat dong, khong bi thay the.
+        c1.send({"type": "PING", "seq": 11})
+        pong = c1.recv_until({"PONG"})
+        self.assertEqual(pong["seq"], 11)
+
+        # Dong ket noi cu truoc khi kiem tra quyen doi may.
+        c2.close()
+        c1.close()
+        time.sleep(0.25)
+
+        # Kiem tra khoa IP va quyen ALLOW_SWITCH cua giam thi.
         sup = self._login_supervisor()
-        sup.send({"type": "SESSION_CTRL", "session_id": "CA01", "action": "LOCK_IP"})
+        sup.send({
+            "type": "SESSION_CTRL",
+            "session_id": "CA01",
+            "action": "LOCK_IP",
+        })
         st = sup.recv_until({"SESSION_STATUS"})
         self.assertTrue(st["lock_ip"])
 
-        # Giả lập lần trước thí sinh đăng nhập từ máy 10.0.0.55
-        self.db.update_attempt_ip("ATT-CA01-3120224100", "10.0.0.55", clear_switch_flag=True)
+        # Gia lap lan truoc thi sinh dang nhap tu may 10.0.0.55.
+        self.db.update_attempt_ip(
+            "ATT-CA01-3120224100",
+            "10.0.0.55",
+            clear_switch_flag=True,
+        )
+
         blocked = self._connect()
-        blocked.send({"type": "LOGIN", "role": "student", "mssv": "3120224100", "session_id": "CA01", "pass": "123456"})
+        blocked.send({
+            "type": "LOGIN",
+            "role": "student",
+            "mssv": "3120224100",
+            "session_id": "CA01",
+            "pass": "123456",
+        })
         err_ip = blocked.recv_until({"ERROR"})
         self.assertEqual(err_ip["code"], ERR_PERMISSION)
+        blocked.close()
 
-        sup.send({"type": "ALLOW_SWITCH", "session_id": "CA01", "mssv": "3120224100"})
+        sup.send({
+            "type": "ALLOW_SWITCH",
+            "session_id": "CA01",
+            "mssv": "3120224100",
+        })
         allowed = sup.recv_until({"SWITCH_ALLOWED"})
         self.assertEqual(allowed["mssv"], "3120224100")
 
         c3, ok3, _ex3 = self._login_student("3120224100", "CA01", "123456")
         self.assertEqual(ok3["mssv"], "3120224100")
+        self.assertEqual(ok3["attempt_id"], ok1["attempt_id"])
         c3.close()
+
+    def test_11_concurrent_duplicate_login(self) -> None:
+        c1 = self._connect()
+        c2 = self._connect()
+
+        login_msg = {
+            "type": "LOGIN",
+            "role": "student",
+            "mssv": "3120224100",
+            "session_id": "CA01",
+            "pass": "123456",
+        }
+
+        # Hai may gui yeu cau dang nhap gan nhu dong thoi.
+        c1.send(login_msg)
+        c2.send(login_msg)
+
+        r1 = c1.recv_until({"LOGIN_OK", "ERROR"})
+        r2 = c2.recv_until({"LOGIN_OK", "ERROR"})
+
+        self.assertCountEqual(
+            [r1["type"], r2["type"]],
+            ["LOGIN_OK", "ERROR"],
+        )
+
+        winner = c1 if r1["type"] == "LOGIN_OK" else c2
+        loser_result = r2 if r1["type"] == "LOGIN_OK" else r1
+
+        self.assertEqual(loser_result["code"], ERR_EXAM_STATE)
+
+        # May dang nhap thanh cong phai nhan duoc de thi.
+        exam = winner.recv_until({"EXAM"})
+        self.assertTrue(exam["questions"])
+
+        # Phien thang van hoat dong.
+        winner.send({"type": "PING", "seq": 99})
+        self.assertEqual(winner.recv_until({"PONG"})["seq"], 99)
+
+        c1.close()
+        c2.close()
 
     def test_12_save_disconnect_and_relogin_restore(self) -> None:
         c1, ok1, ex1 = self._login_student("3120224037", "CA01", "123456")
