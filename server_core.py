@@ -552,14 +552,13 @@ class ExamServer:
             if is_online:
                 conn.send(_err(
                     ERR_EXAM_STATE,
-                    f"M? sinh vi?n {mssv} hi?n ?ang c? trong ph?ng thi ca {session_id}.",
+                    f"M\u00e3 sinh vi\u00ean {mssv} hi\u1ec7n \u0111ang c\u00f3 trong ph\u00f2ng thi ca {session_id}.",
                     "LOGIN",
                 ))
                 logger.warning(
-                    "T? ch?i ??ng nh?p tr?ng ?ang ho?t ??ng: %s/%s t? %s",
+                    "T\u1eeb ch\u1ed1i \u0111\u0103ng nh\u1eadp tr\u00f9ng \u0111ang ho\u1ea1t \u0111\u1ed9ng: %s/%s t\u1eeb %s",
                     session_id, mssv, conn.ip,
                 )
-                return
 
         if session_status != "RUNNING":
             existing_attempt = self.db.find_attempt(session_id, mssv)
