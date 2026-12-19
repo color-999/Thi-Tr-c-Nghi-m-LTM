@@ -2,10 +2,10 @@
 
 Người thực hiện:
 - [TV3 - Ngô Nguyên Ngọc - 3120224100 - Nhóm trưởng]: Đăng nhập, quản lý thời gian & giám sát ca thi.
-  - Xác thực MSSV + mật khẩu ca (PBKDF2-HMAC-SHA256, so khớp hằng thời gian), giới hạn số lần sai (E009).
-  - Chống trùng phiên: cùng MSSV đăng nhập ở máy khác -> phiên cũ nhận SESSION_REPLACED (E004) rồi bị đóng.
-  - Đồng hồ chuẩn Server: het_gio = bat_dau + thoi_luong + cong_gio; đẩy TIME định kỳ, tự thu bài TIMEOUT.
-  - Giám thị: MONITOR (bảng trực tiếp), EXTEND (gia hạn 1 thí sinh / cả ca), KICK (đình chỉ + thu bài),
+  * Xác thực MSSV + mật khẩu ca (PBKDF2-HMAC-SHA256, so khớp hằng thời gian), giới hạn số lần sai (E009).
+  * Chống trùng phiên: cùng MSSV đăng nhập ở máy khác -> phiên cũ nhận SESSION_REPLACED (E004) rồi bị đóng.
+  * Đồng hồ chuẩn Server: het_gio = bat_dau + thoi_luong + cong_gio; đẩy TIME định kỳ, tự thu bài TIMEOUT.
+  * Giám thị: MONITOR (bảng trực tiếp), EXTEND (gia hạn 1 thí sinh / cả ca), KICK (đình chỉ + thu bài),
     SESSION_CTRL (mở/đóng ca), phân quyền lệnh giám thị (E008).
   Ghép nối: protocol.py + server_udp.py (TV1), exam_logic.py (TV4: xáo đề/SAVE, TV5: nộp bài/chấm/chat),
   db_manager.py (TV5 + TV3).
@@ -74,6 +74,7 @@ from exam_logic import (
     handle_chat_private,
     handle_chat_public,
     handle_force_submit,
+    grade_attempt,
     handle_join,
     handle_leave,
     handle_online_list,
@@ -106,6 +107,7 @@ SUPERVISOR_CMDS = frozenset({
     "LIST_STUDENTS",
     "IMPORT_STUDENTS",
     "BANK_SUMMARY",
+    "SET_REVIEW",
 })
 STUDENT_CMDS = frozenset({"SAVE", "SUBMIT", "TIME", "SYNC_TIME"})
 CHAT_CMDS = frozenset({"CHAT_PUBLIC", "CHAT_PRIVATE", "ONLINE_LIST"})
@@ -461,6 +463,7 @@ class ExamServer:
                     "LIST_STUDENTS": self._handle_list_students,
                     "IMPORT_STUDENTS": self._handle_import_students,
                     "BANK_SUMMARY": self._handle_bank_summary,
+                    "SET_REVIEW": self._handle_set_review,
                 }[mtype]
                 handler(conn, msg)
         elif mtype in CHAT_CMDS:
@@ -718,6 +721,86 @@ class ExamServer:
             return
         conn.send(self._time_payload(rt, reason))
 
+    def _attach_student_review(self, result: dict[str, Any], attempt_id: str, session_id: str) -> dict[str, Any]:
+        """Chỉ đính kèm đáp án/chi tiết chấm khi ca thi cho phép xem lại."""
+        result = dict(result)
+        # Chi tiết chấm nội bộ từ handle_submit không được gửi mặc định ra client.
+        result.pop("details", None)
+        try:
+            session = self.db.get_session_info(session_id) or {}
+            allowed = bool(session.get("review_enabled", 0))
+            result["review_allowed"] = allowed
+            if not allowed:
+                result.pop("review", None)
+                return result
+
+            records = self.db.get_attempt_review_data(attempt_id, session_id)
+            questions = [
+                {
+                    "qid": item["qid"],
+                    "q_type": item["q_type"],
+                    "correct": item["correct"],
+                    "points": item["points"],
+                    "weights": item["weights"],
+                }
+                for item in records
+            ]
+            saved = {item["qid"]: item["selected"] for item in records}
+            graded = grade_attempt(questions, saved)
+            grade_by_qid = {item["qid"]: item for item in graded.get("details", [])}
+
+            review_items: list[dict[str, Any]] = []
+            for item in records:
+                detail = grade_by_qid.get(item["qid"], {})
+                selected = set(item["selected"])
+                raw_options = item.get("options") or {}
+                if isinstance(raw_options, dict):
+                    option_items = list(raw_options.items())
+                elif isinstance(raw_options, list):
+                    option_items = [(str(index + 1), value) for index, value in enumerate(raw_options)]
+                else:
+                    option_items = []
+
+                option_details = []
+                for key, label in option_items:
+                    key_text = str(key)
+                    is_selected = key_text in selected
+                    is_correct = key_text in set(item["correct"])
+                    weight = float((item.get("weights") or {}).get(key_text, 0.0))
+                    option_details.append({
+                        "key": key_text,
+                        "text": str(label),
+                        "selected": is_selected,
+                        "correct": is_correct,
+                        "points_delta": (
+                            round(float(item["points"]) * weight, 4)
+                            if is_selected and item.get("weights")
+                            else 0.0
+                        ),
+                    })
+
+                review_items.append({
+                    "qid": item["qid"],
+                    "content": item["content"],
+                    "q_type": item["q_type"],
+                    "options": option_details,
+                    "selected": item["selected"],
+                    "correct": item["correct"],
+                    "earned": float(detail.get("earned", 0.0)),
+                    "max_points": float(detail.get("max_points", item["points"])),
+                    "is_correct": bool(detail.get("is_correct", False)),
+                    "weights": item.get("weights") or {},
+                })
+
+            result["review"] = review_items
+            return result
+        except Exception:
+            # Lỗi tạo phần xem lại không được làm mất phản hồi nộp bài/điểm đã lưu.
+            logger.exception("Không thể tạo dữ liệu xem lại cho attempt=%s", attempt_id)
+            result["review_allowed"] = False
+            result.pop("review", None)
+            return result
+
     def _finalize(self, rt: dict[str, Any], reason: str, note: str = "") -> dict[str, Any] | None:
         """Thu bài cưỡng chế (TIMEOUT/KICK) qua handle_force_submit của TV5, báo thí sinh & giám thị."""
         with rt["lock"]:
@@ -734,6 +817,7 @@ class ExamServer:
             self._attempts.pop(rt["attempt_id"], None)
         if note:
             res = {**res, "message": note}
+        res = self._attach_student_review(res, rt["attempt_id"], rt["session_id"])
         conn = self._conn_of_attempt(rt)
         if conn is not None:
             with self._room_lock:
@@ -798,6 +882,7 @@ class ExamServer:
                 "SUBMITTED", f"{rt['mssv']} đã nộp bài, điểm {res.get('score')}",
                 session_id=rt["session_id"], mssv=rt["mssv"], score=res.get("score"),
             )
+            res = self._attach_student_review(res, rt["attempt_id"], rt["session_id"])
         conn.send(res)
 
     # ================================================================ GIÁM THỊ
@@ -1035,6 +1120,33 @@ class ExamServer:
             server_time=self.clock(),
         ))
 
+    def _handle_set_review(self, conn: ClientConn, msg: dict[str, Any]) -> None:
+        session_id = str(msg.get("session_id") or "").strip()
+        raw_enabled = msg.get("review_enabled")
+        if not session_id:
+            conn.send(_err(ERR_BAD_FORMAT, "Thiếu mã ca thi.", "SET_REVIEW"))
+            return
+        if not isinstance(raw_enabled, (bool, int)) or raw_enabled not in (0, 1, False, True):
+            conn.send(_err(ERR_BAD_FORMAT, "Giá trị quyền xem lại không hợp lệ.", "SET_REVIEW"))
+            return
+        updated = self.db.set_session_review_enabled(session_id, bool(raw_enabled))
+        if updated is None:
+            conn.send(_err(ERR_NOT_FOUND, f"Không tìm thấy ca thi '{session_id}'.", "SET_REVIEW"))
+            return
+        enabled = bool(updated.get("review_enabled", 0))
+        conn.send(_msg(
+            "SESSION_REVIEW_UPDATED",
+            ok=True,
+            session_id=session_id,
+            review_enabled=enabled,
+        ))
+        self._notify_supervisors(
+            "SET_REVIEW",
+            f"{conn.user_id} {'bật' if enabled else 'tắt'} quyền xem lại bài cho ca {session_id}",
+            session_id=session_id,
+            review_enabled=enabled,
+        )
+
     def _handle_results(self, conn: ClientConn, msg: dict[str, Any]) -> None:
         conn.send(build_results_payload(self.db, str(msg.get("session_id") or "")))
 
@@ -1074,6 +1186,7 @@ class ExamServer:
         password = msg.get("pass") if msg.get("pass") is not None else msg.get("password")
         status = str(msg.get("status") or "WAITING").strip().upper()
         lock_ip = bool(msg.get("lock_ip", False))
+        review_enabled = bool(msg.get("review_enabled", False))
         if not session_id or len(session_id) > 32 or not session_id.replace("_", "").replace("-", "").isalnum():
             conn.send(_err(ERR_BAD_FORMAT, "Mã ca thi không hợp lệ (chỉ gồm chữ, số, '-', '_').", "CREATE_SESSION"))
             return
@@ -1113,6 +1226,7 @@ class ExamServer:
                 status,
                 scheduled_start=scheduled_start,
                 lock_ip=lock_ip,
+                review_enabled=review_enabled,
             )
         except ValueError as exc:
             conn.send(_err(ERR_BAD_FORMAT, str(exc), "CREATE_SESSION"))
@@ -1133,6 +1247,7 @@ class ExamServer:
             duration_sec=duration_sec,
             scheduled_start=scheduled_start,
             lock_ip=lock_ip,
+            review_enabled=review_enabled,
             status=status,
             sessions=self.db.list_sessions(),
             bank_count=bank_count,
