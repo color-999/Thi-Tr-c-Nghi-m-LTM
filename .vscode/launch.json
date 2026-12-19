@@ -1,0 +1,51 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "TV3: Chạy Server (--init-demo)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/server_core.py",
+            "args": ["--init-demo"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "TV3: Giao diện Giám thị (supervisor_gui.py)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/supervisor_gui.py",
+            "args": ["--host", "127.0.0.1", "--port", "9011", "--udp-port", "8011"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "TV4: Giao diện Thí sinh (student_gui.py)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/student_gui.py",
+            "args": ["--host", "127.0.0.1", "--port", "9011", "--udp-port", "8011"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "Kiểm thử tự động LTM17 (test_auto.py)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/test_auto.py",
+            "args": ["--host", "127.0.0.1", "--port", "9011", "--udp-port", "8011", "--standalone"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal"
+        }
+    ],
+    "compounds": [
+        {
+            "name": "Demo đầy đủ (Server + Giám thị + Thí sinh)",
+            "configurations": [
+                "TV3: Chạy Server (--init-demo)",
+                "TV3: Giao diện Giám thị (supervisor_gui.py)",
+                "TV4: Giao diện Thí sinh (student_gui.py)"
+            ]
+        }
+    ]
+}

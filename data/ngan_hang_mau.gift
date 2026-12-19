@@ -1,0 +1,72 @@
+// Ngân hàng câu hỏi mẫu chuẩn Moodle GIFT cho đề tài LTM17 (Nhóm 11)
+$CATEGORY: $course$/LapTrinhMang
+
+::[chapter=Chương 1; level=Dễ; points=1] Câu 1:: Cổng TCP mặc định của Server LTM17 Nhóm 11 là bao nhiêu? {
+=9011
+~8011
+~8080
+~443
+}
+
+::[chapter=Chương 1; level=Dễ; points=1] Câu 2:: Cổng UDP Broadcast dùng để dò tìm Server trong mạng LAN là? {
+=8011
+~9011
+~53
+~21
+}
+
+::[chapter=Chương 2; level=Trung bình; points=1] Câu 3:: Trong giao thức TCP, hàm nào bảo đảm gửi hết toàn bộ buffer dữ liệu? {
+=sendall()
+~send()
+~recv()
+~sendto()
+}
+
+::[chapter=Chương 2; level=Dễ; points=1] Câu 4:: Kích thước tối đa mỗi datagram UDP được Nhóm 11 giới hạn là bao nhiêu byte để tránh phân mảnh IP? {
+=1200 byte
+~65536 byte
+~512 byte
+~9000 byte
+}
+
+::[chapter=Chương 3; level=Trung bình; points=2] Câu 5:: Chọn các giao thức thuộc tầng giao vận (Transport Layer): {
+~%50%TCP
+~%50%UDP
+~%-25%IP
+~%-25%HTTP
+}
+
+::[chapter=Chương 3; level=Dễ; points=1] Câu 6:: Mỗi thông điệp JSON Lines trên kênh TCP kết thúc bằng ký tự nào? {
+=\\n
+~\\0
+~\\t
+~;
+}
+
+::[chapter=Chương 4; level=Khó; points=2] Câu 7:: Những cơ chế nào giúp gói SAVE lưu đáp án chống ghi đè khi gói cũ đến muộn? {
+~%50%Gửi kèm số thứ tự seq tăng dần theo từng câu hỏi
+~%50%Server chỉ ghi đè khi seq mới lớn hơn seq đã lưu trong SQLite
+~%-25%Dựa vào đồng hồ máy thí sinh
+~%-25%Chỉ lưu một lần khi bấm nộp bài
+}
+
+::[chapter=Chương 4; level=Trung bình; points=1] Câu 8:: Mật khẩu ca thi và mật khẩu giám thị được băm an toàn bằng thuật toán nào? {
+=PBKDF2-HMAC-SHA256 kèm salt ngẫu nhiên
+~MD5 không salt
+~Base64
+~Lưu văn bản thuần
+}
+
+::[chapter=Chương 5; level=Khó; points=2] Câu 9:: Trong LTM17, ai là người quyết định đồng hồ làm bài và tự động thu bài khi hết giờ? {
+=Server (dựa trên bat_dau + thoi_luong + cong_gio)
+~Client thí sinh tự tính và gửi lệnh nộp
+~Hệ điều hành tự động đóng cửa sổ
+~Giao thức UDP Broadcast
+}
+
+::[chapter=Chương 5; level=Dễ; points=1] Câu 10:: Mã lỗi nào được trả về khi một tài khoản MSSV đăng nhập ở máy thứ hai (bị thay thế phiên cũ)? {
+=E004 (SESSION_REPLACED)
+~E001 (BAD_FORMAT)
+~E007 (STALE_SEQ)
+~E010 (NOT_FOUND)
+}

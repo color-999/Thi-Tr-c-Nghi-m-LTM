@@ -1,0 +1,4 @@
+content,options,correct,q_type,chapter,level,points,weights
+Hàm Python nào tạo số ngẫu nhiên dùng chung seed để tái lập thứ tự câu hỏi?,A:random.Random(seed)|B:time.time()|C:hash()|D:os.urandom(),A,single,Chương 4,Dễ,1,
+Các trường hợp nào Server tự động thu bài (FORCE_SUBMIT)?,A:Hết giờ (TIMEOUT)|B:Giám thị đình chỉ (KICK)|C:Thí sinh đổi đáp án|D:Gửi gói PING,A|B,weighted,Chương 5,Trung bình,2,A:0.5|B:0.5|C:-0.25|D:-0.25
+Để đọc ổn định từng dòng JSON Lines từ TCP socket cần xử lý gì?,A:Gom byte vào LineBuffer và tách theo \n|B:Giả định 1 lần recv() = 1 thông điệp|C:Bỏ qua UTF-8 lỗi không báo|D:Dùng pickle,A,single,Chương 2,Trung bình,1,
