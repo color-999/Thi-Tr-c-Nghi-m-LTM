@@ -73,8 +73,8 @@ class CuaSoThi:
         self.udp_port = udp_port
 
         self.root.title("LTM17 — Phòng Thi Trắc Nghiệm Trực Tuyến (Nhóm 11)")
-        self.root.geometry("1060x680")
-        self.root.minsize(920, 600)
+        self.root.geometry("680x720+685+0")
+        self.root.minsize(560, 520)
         self.root.configure(bg=THEME["bg_main"])
         self.root.protocol("WM_DELETE_WINDOW", self.thoat)
 

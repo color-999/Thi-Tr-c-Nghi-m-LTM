@@ -105,8 +105,8 @@ class SupervisorWindow:
         self.default_user = default_user
 
         self.root.title("LTM17 — Bảng Điều Khiển Giám Thị (Nhóm 11)")
-        self.root.geometry("1220x740")
-        self.root.minsize(1020, 640)
+        self.root.geometry("680x720+0+0")
+        self.root.minsize(560, 520)
         self.root.configure(bg=THEME["bg_main"])
         self.root.protocol("WM_DELETE_WINDOW", self.quit_app)
 
