@@ -510,6 +510,38 @@ class ExamServer:
             self._login_failed(conn, f"MSSV {mssv} không có trong danh sách dự thi.")
             return
         now = self.clock()
+        # --- Kiem tra MSSV da co luot thi dang hoat dong ---
+        session_status = str(sess.get("status") or "UNKNOWN").upper()
+
+        if session_status != "RUNNING":
+            existing_attempt = self.db.find_attempt(session_id, mssv)
+
+            if (
+                existing_attempt
+                and str(existing_attempt.get("status") or "").upper() == ACTIVE_ATTEMPT_STATUS
+            ):
+                with self._lock:
+                    online_id = self._online.get((session_id, mssv))
+                    online_conn = self._conns.get(online_id) if online_id else None
+                    is_online = (
+                        online_conn is not None
+                        and not online_conn.closed.is_set()
+                    )
+
+                if is_online:
+                    message = (
+                        f"M\u00e3 sinh vi\u00ean {mssv} hi\u1ec7n \u0111ang c\u00f3 trong ph\u00f2ng thi "
+                        f"ca {session_id}."
+                    )
+                else:
+                    message = (
+                        f"M\u00e3 sinh vi\u00ean {mssv} \u0111ang trong qu\u00e1 tr\u00ecnh l\u00e0m b\u00e0i thi "
+                        f"ca {session_id}, nh\u01b0ng hi\u1ec7n kh\u00f4ng c\u00f2n k\u1ebft n\u1ed1i v\u1edbi ph\u00f2ng thi."
+                    )
+
+                conn.send(_err(ERR_EXAM_STATE, message, "LOGIN"))
+                return
+
         sched_ts = sess.get("scheduled_start")
         if sched_ts is not None and now < float(sched_ts):
             start_str = time.strftime("%H:%M %d/%m/%Y", time.localtime(float(sched_ts)))
