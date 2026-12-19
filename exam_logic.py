@@ -334,9 +334,11 @@ def grade_attempt(
             correct_count += 1
         details.append(res)
 
+    normalized_score = round((total_score / max_score) * 10.0, 2) if max_score > 0 else 0.0
+
     return {
-        "score": round(total_score, 4),
-        "max_score": round(max_score, 4),
+        "score": normalized_score,
+        "max_score": 10.0,
         "correct": correct_count,
         "total_questions": len(questions),
         "details": details,

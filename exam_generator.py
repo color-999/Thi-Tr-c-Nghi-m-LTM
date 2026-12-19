@@ -1,4 +1,3 @@
-
 import random
 from typing import Any
 
@@ -112,11 +111,28 @@ def generate_exam(
     if len(selected_questions) != total_required:
         raise ExamGenerationError("Số lượng câu hỏi được chọn không chính xác.")
 
+    # Chuẩn hóa điểm: giữ tỷ lệ trọng số gốc của từng câu và đảm bảo tổng điểm tối đa luôn bằng 10.0.
+    selected_questions = [dict(q) for q in selected_questions]
+    raw_total = sum(max(0.0, float(q.get("points") or 1.0)) for q in selected_questions)
+    if raw_total <= 0:
+        each = round(10.0 / total_required, 4)
+        for question in selected_questions:
+            question["points"] = each
+    else:
+        for question in selected_questions:
+            w = max(0.0, float(question.get("points") or 1.0))
+            question["points"] = round((w / raw_total) * 10.0, 4)
+
+    # Bù sai số làm tròn vào câu cuối cùng để tổng chính xác tuyệt đối = 10.0
+    diff = round(10.0 - sum(float(q["points"]) for q in selected_questions), 4)
+    selected_questions[-1]["points"] = round(float(selected_questions[-1]["points"]) + diff, 4)
+
     return {
         "total": len(selected_questions),
         "questions": selected_questions,
         "breakdown": breakdown
     }
+
 
 def generate_exam_from_database(
     db,

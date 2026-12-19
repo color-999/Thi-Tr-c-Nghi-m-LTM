@@ -70,3 +70,285 @@ $CATEGORY: $course$/LapTrinhMang
 ~E007 (STALE_SEQ)
 ~E010 (NOT_FOUND)
 }
+
+// 40 câu hỏi bổ sung cho ngân hàng LTM17
+
+::[chapter=Chương 1; level=Dễ; points=1] Câu 11:: Trong mô hình Client-Server, thành phần nào thường chủ động gửi yêu cầu đến Server? {
+=Client
+~Server
+~Cơ sở dữ liệu
+~Router
+}
+
+::[chapter=Chương 1; level=Dễ; points=1] Câu 12:: Địa chỉ IP có vai trò chính nào trong mạng máy tính? {
+=Định danh thiết bị trong mạng IP
+~Mã hóa nội dung dữ liệu
+~Lưu trữ tệp tin
+~Kiểm tra mật khẩu
+}
+
+::[chapter=Chương 1; level=Trung bình; points=1] Câu 13:: Địa chỉ 127.0.0.1 thường được dùng để chỉ địa chỉ nào? {
+=Loopback của máy cục bộ
+~Địa chỉ broadcast toàn mạng
+~Địa chỉ gateway mặc định
+~Địa chỉ DNS công cộng
+}
+
+::[chapter=Chương 1; level=Trung bình; points=1] Câu 14:: Trong mô hình TCP/IP, giao thức IP hoạt động chủ yếu ở tầng nào? {
+=Internet
+~Ứng dụng
+~Giao vận
+~Truy cập mạng
+}
+
+::[chapter=Chương 1; level=Dễ; points=1] Câu 15:: Thiết bị nào thường dùng để kết nối các mạng IP khác nhau? {
+=Router
+~Hub
+~Repeater
+~Card âm thanh
+}
+
+::[chapter=Chương 1; level=Khó; points=1] Câu 16:: Subnet mask dùng để xác định thông tin nào của địa chỉ IPv4? {
+=Phần mạng và phần host
+~Cổng TCP của ứng dụng
+~Tên miền máy chủ
+~Khóa mã hóa phiên
+}
+
+::[chapter=Chương 2; level=Dễ; points=1] Câu 17:: TCP là giao thức truyền tải có đặc điểm nào? {
+=Hướng kết nối và tin cậy
+~Không kết nối và không đảm bảo thứ tự
+~Chỉ dùng cho broadcast
+~Chỉ truyền được dữ liệu văn bản
+}
+
+::[chapter=Chương 2; level=Dễ; points=1] Câu 18:: UDP khác TCP ở điểm nào? {
+=Không thiết lập kết nối trước khi gửi dữ liệu
+~Luôn đảm bảo gói tin đến đúng thứ tự
+~Có cơ chế truyền lại bắt buộc
+~Chỉ hoạt động trong mạng LAN
+}
+
+::[chapter=Chương 2; level=Trung bình; points=1] Câu 19:: Hàm socket.bind() thường được gọi để làm gì ở phía Server? {
+=Gắn socket với địa chỉ IP và cổng
+~Nhận dữ liệu từ Client
+~Đóng kết nối TCP
+~Mã hóa gói tin
+}
+
+::[chapter=Chương 2; level=Trung bình; points=1] Câu 20:: Sau khi gọi listen() trên socket TCP Server, thao tác nào thường được dùng để chấp nhận kết nối mới? {
+=accept()
+~connect()
+~sendto()
+~recvfrom()
+}
+
+::[chapter=Chương 2; level=Dễ; points=1] Câu 21:: Hàm recv() của socket TCP trả về dữ liệu ở dạng nào? {
+=bytes
+~dict
+~int
+~sqlite3.Row
+}
+
+::[chapter=Chương 2; level=Khó; points=1] Câu 22:: Vì sao không nên giả định một lần recv() tương ứng đúng một thông điệp ứng dụng? {
+=TCP là luồng byte, dữ liệu có thể bị chia hoặc gộp
+~TCP tự thêm dấu phân cách JSON
+~recv() luôn trả về toàn bộ dữ liệu
+~Mỗi gói TCP chỉ chứa một ký tự
+}
+
+::[chapter=Chương 2; level=Trung bình; points=1] Câu 23:: Hàm socket.connect() thường được gọi ở thành phần nào? {
+=Client
+~Server trước listen()
+~Cơ sở dữ liệu
+~Bộ phân tích CSV
+}
+
+::[chapter=Chương 2; level=Trung bình; points=1] Câu 24:: Để gửi dữ liệu UDP đến một địa chỉ đích, thường dùng hàm nào? {
+=sendto()
+~sendall()
+~accept()
+~listen()
+}
+
+::[chapter=Chương 2; level=Khó; points=1] Câu 25:: Khi một socket TCP không còn cần sử dụng, thao tác phù hợp là gì? {
+=Gọi close() để giải phóng socket
+~Gọi listen() lần nữa
+~Đổi socket sang UDP
+~Giữ socket mở vô thời hạn
+}
+
+::[chapter=Chương 3; level=Dễ; points=1] Câu 26:: Threading trong Python thường được dùng để làm gì trong Server mạng? {
+=Xử lý nhiều kết nối hoặc tác vụ đồng thời
+~Tăng dung lượng ổ cứng
+~Thay thế hoàn toàn TCP
+~Tự động tạo cơ sở dữ liệu
+}
+
+::[chapter=Chương 3; level=Trung bình; points=1] Câu 27:: Race condition có thể xảy ra khi nào? {
+=Nhiều luồng truy cập dữ liệu dùng chung mà thiếu đồng bộ
+~Chỉ có một luồng chạy tuần tự
+~Máy tính không kết nối Internet
+~Dữ liệu được lưu trong tệp CSV
+}
+
+::[chapter=Chương 3; level=Trung bình; points=1] Câu 28:: Lock trong threading có tác dụng gì? {
+=Đồng bộ truy cập tài nguyên dùng chung
+~Nén dữ liệu trước khi gửi
+~Tạo địa chỉ IP
+~Tăng tốc độ DNS
+}
+
+::[chapter=Chương 3; level=Khó; points=1] Câu 29:: Vì sao nên tránh giữ lock trong thời gian dài? {
+=Có thể làm các luồng khác phải chờ và giảm khả năng đáp ứng
+~Làm dữ liệu tự động bị mã hóa
+~Khiến TCP chuyển thành UDP
+~Làm mất cấu trúc JSON
+}
+
+::[chapter=Chương 3; level=Dễ; points=1] Câu 30:: Queue trong Python phù hợp với mô hình nào? {
+=Trao đổi công việc an toàn giữa các luồng
+~Lưu ảnh giao diện
+~Tạo khóa ngoại SQLite
+~Phân giải tên miền
+}
+
+::[chapter=Chương 3; level=Trung bình; points=1] Câu 31:: Trong mô hình producer-consumer, producer có nhiệm vụ gì? {
+=Tạo và đưa công việc vào hàng đợi
+~Lấy công việc ra xử lý
+~Đóng toàn bộ socket
+~Chấm điểm bài thi
+}
+
+::[chapter=Chương 3; level=Khó; points=1] Câu 32:: Daemon thread thường có đặc điểm nào? {
+=Không ngăn tiến trình Python thoát khi chỉ còn daemon thread
+~Luôn có độ ưu tiên cao nhất
+~Không thể chạy hàm mạng
+~Tự động ghi dữ liệu vào SQLite
+}
+
+::[chapter=Chương 4; level=Dễ; points=1] Câu 33:: JSON là định dạng dùng để làm gì? {
+=Biểu diễn và trao đổi dữ liệu có cấu trúc
+~Mã hóa mật khẩu một chiều
+~Định tuyến gói IP
+~Thay thế hệ điều hành
+}
+
+::[chapter=Chương 4; level=Trung bình; points=1] Câu 34:: JSON Lines thường phân tách các bản ghi bằng ký tự nào? {
+=Ký tự xuống dòng
+~Dấu phẩy
+~Dấu chấm phẩy
+~Khoảng trắng
+}
+
+::[chapter=Chương 4; level=Trung bình; points=1] Câu 35:: Trong Python, json.loads() có chức năng gì? {
+=Phân tích chuỗi JSON thành đối tượng Python
+~Ghi đối tượng Python ra tệp JSON
+~Mở socket TCP
+~Tạo bảng SQLite
+}
+
+::[chapter=Chương 4; level=Khó; points=1] Câu 36:: Khi nhận dữ liệu JSON Lines qua TCP, cách xử lý phù hợp là gì? {
+=Đệm dữ liệu và tách từng dòng khi gặp newline
+~Giải mã từng recv() thành một thông điệp hoàn chỉnh
+~Bỏ mọi byte newline
+~Chỉ nhận đúng 1024 byte
+}
+
+::[chapter=Chương 4; level=Dễ; points=1] Câu 37:: HTTP status code 404 thường biểu thị điều gì? {
+=Không tìm thấy tài nguyên
+~Yêu cầu thành công
+~Lỗi xác thực máy chủ
+~Máy chủ đang khởi động
+}
+
+::[chapter=Chương 4; level=Trung bình; points=1] Câu 38:: Mục đích của mã hóa UTF-8 trong giao tiếp là gì? {
+=Biểu diễn ký tự Unicode thành chuỗi byte
+~Tạo checksum TCP
+~Ẩn địa chỉ IP
+~Nén cơ sở dữ liệu
+}
+
+::[chapter=Chương 4; level=Khó; points=1] Câu 39:: Vì sao giao thức ứng dụng cần kiểm tra trường type hoặc cmd của thông điệp? {
+=Để xác định loại yêu cầu và chọn xử lý phù hợp
+~Để tự động tăng tốc độ mạng
+~Để thay thế xác thực người dùng
+~Để tạo cổng UDP mới
+}
+
+::[chapter=Chương 5; level=Dễ; points=1] Câu 40:: SQLite là loại hệ quản trị cơ sở dữ liệu nào? {
+=Cơ sở dữ liệu nhúng, lưu trữ trong tệp
+~Cơ sở dữ liệu bắt buộc chạy máy chủ riêng
+~Dịch vụ lưu trữ đám mây
+~Hệ thống quản lý địa chỉ IP
+}
+
+::[chapter=Chương 5; level=Trung bình; points=1] Câu 41:: Trong SQL, lệnh INSERT dùng để làm gì? {
+=Thêm bản ghi mới vào bảng
+~Xóa bảng
+~Đổi tên cơ sở dữ liệu
+~Đọc cấu trúc mạng
+}
+
+::[chapter=Chương 5; level=Dễ; points=1] Câu 42:: Khóa chính (PRIMARY KEY) có đặc điểm nào? {
+=Định danh duy nhất mỗi bản ghi
+~Có thể trùng lặp tùy ý
+~Chỉ lưu được văn bản
+~Luôn là khóa ngoại
+}
+
+::[chapter=Chương 5; level=Trung bình; points=1] Câu 43:: Mục đích của transaction trong cơ sở dữ liệu là gì? {
+=Đảm bảo nhóm thao tác được thực hiện theo tính toàn vẹn
+~Tăng số lượng cổng mạng
+~Thay thế giao thức TCP
+~Tạo giao diện đồ họa
+}
+
+::[chapter=Chương 5; level=Khó; points=1] Câu 44:: SQL parameterized query giúp hạn chế nguy cơ nào? {
+=SQL injection
+~UDP packet loss
+~Race condition của giao diện
+~Lỗi phân giải DNS
+}
+
+::[chapter=Chương 5; level=Trung bình; points=1] Câu 45:: Trong SQLite, câu lệnh SELECT dùng để làm gì? {
+=Truy vấn dữ liệu
+~Thêm dữ liệu
+~Xóa dữ liệu
+~Cấp phát socket
+}
+
+::[chapter=Chương 6; level=Dễ; points=1] Câu 46:: Salt khi băm mật khẩu có tác dụng chính nào? {
+=Làm mỗi giá trị băm khó bị đối chiếu bằng bảng tra cứu có sẵn
+~Giải mã mật khẩu về bản rõ
+~Tăng tốc đăng nhập bằng cách bỏ xác thực
+~Thay thế tên tài khoản
+}
+
+::[chapter=Chương 6; level=Trung bình; points=1] Câu 47:: Vì sao không nên lưu mật khẩu người dùng ở dạng văn bản thuần? {
+=Nếu dữ liệu bị lộ, mật khẩu có thể bị đọc trực tiếp
+~Vì SQLite không lưu được chuỗi
+~Vì TCP không truyền được mật khẩu
+~Vì giao diện không hiển thị được
+}
+
+::[chapter=Chương 6; level=Trung bình; points=1] Câu 48:: Nguyên tắc kiểm tra dữ liệu đầu vào ở Server nhằm mục đích gì? {
+=Không tin dữ liệu từ Client và ngăn dữ liệu sai hoặc độc hại
+~Giảm số lượng câu hỏi trong ngân hàng
+~Tự động tạo tài khoản quản trị
+~Bỏ qua mọi lỗi giao thức
+}
+
+::[chapter=Chương 6; level=Khó; points=1] Câu 49:: PBKDF2 được sử dụng phổ biến trong bài toán nào? {
+=Dẫn xuất khóa từ mật khẩu với salt và số vòng lặp
+~Nén gói UDP
+~Định tuyến IPv4
+~Chuyển JSON thành CSV
+}
+
+::[chapter=Chương 6; level=Trung bình; points=1] Câu 50:: Thông tin nào không nên ghi trực tiếp vào log ở dạng rõ? {
+=Mật khẩu đăng nhập
+~Mã trạng thái kết nối
+~Thời điểm tạo ca thi
+~Số lượng câu hỏi
+}

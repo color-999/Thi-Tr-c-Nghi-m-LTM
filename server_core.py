@@ -2,10 +2,10 @@
 
 Người thực hiện:
 - [TV3 - Ngô Nguyên Ngọc - 3120224100 - Nhóm trưởng]: Đăng nhập, quản lý thời gian & giám sát ca thi.
-  * Xác thực MSSV + mật khẩu ca (PBKDF2-HMAC-SHA256, so khớp hằng thời gian), giới hạn số lần sai (E009).
-  * Chống trùng phiên: cùng MSSV đăng nhập ở máy khác -> phiên cũ nhận SESSION_REPLACED (E004) rồi bị đóng.
-  * Đồng hồ chuẩn Server: het_gio = bat_dau + thoi_luong + cong_gio; đẩy TIME định kỳ, tự thu bài TIMEOUT.
-  * Giám thị: MONITOR (bảng trực tiếp), EXTEND (gia hạn 1 thí sinh / cả ca), KICK (đình chỉ + thu bài),
+  - Xác thực MSSV + mật khẩu ca (PBKDF2-HMAC-SHA256, so khớp hằng thời gian), giới hạn số lần sai (E009).
+  - Chống trùng phiên: cùng MSSV đăng nhập ở máy khác -> phiên cũ nhận SESSION_REPLACED (E004) rồi bị đóng.
+  - Đồng hồ chuẩn Server: het_gio = bat_dau + thoi_luong + cong_gio; đẩy TIME định kỳ, tự thu bài TIMEOUT.
+  - Giám thị: MONITOR (bảng trực tiếp), EXTEND (gia hạn 1 thí sinh / cả ca), KICK (đình chỉ + thu bài),
     SESSION_CTRL (mở/đóng ca), phân quyền lệnh giám thị (E008).
   Ghép nối: protocol.py + server_udp.py (TV1), exam_logic.py (TV4: xáo đề/SAVE, TV5: nộp bài/chấm/chat),
   db_manager.py (TV5 + TV3).
@@ -1103,6 +1103,7 @@ class ExamServer:
         if duration_sec <= 0:
             conn.send(_err(ERR_BAD_FORMAT, "Thời lượng ca thi phải > 0.", "CREATE_SESSION"))
             return
+        is_new_session = self.db.get_session_info(session_id) is None
         try:
             self.db.create_session(
                 session_id,
@@ -1116,7 +1117,14 @@ class ExamServer:
         except ValueError as exc:
             conn.send(_err(ERR_BAD_FORMAT, str(exc), "CREATE_SESSION"))
             return
-        logger.info("Giám thị %s tạo/cập nhật ca %s (%ds, %s, lock_ip=%s)", conn.user_id, session_id, duration_sec, status, lock_ip)
+        if is_new_session:
+            self.db.clear_question_bank()
+        bank_count = self.db.count_bank_questions()
+        bank_breakdown = self.db.get_bank_chapter_level_counts()
+        logger.info(
+            "Giám thị %s tạo/cập nhật ca %s (%ds, %s, lock_ip=%s, bank=%d)",
+            conn.user_id, session_id, duration_sec, status, lock_ip, bank_count,
+        )
         conn.send(_msg(
             "SESSION_CREATED",
             ok=True,
@@ -1127,8 +1135,15 @@ class ExamServer:
             lock_ip=lock_ip,
             status=status,
             sessions=self.db.list_sessions(),
+            bank_count=bank_count,
+            bank_breakdown=bank_breakdown,
         ))
-        self._notify_supervisors("CREATE_SESSION", f"{conn.user_id} tạo/cập nhật ca {session_id} ({status})", session_id=session_id)
+        self._notify_supervisors(
+            "CREATE_SESSION",
+            f"{conn.user_id} tạo/cập nhật ca {session_id} ({status})",
+            session_id=session_id,
+            bank_count=bank_count,
+        )
 
     def _safe_server_import_path(self, raw_path: str) -> Path:
         raw = Path(raw_path)

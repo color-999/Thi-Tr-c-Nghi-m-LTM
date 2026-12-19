@@ -2,19 +2,19 @@
 
 Người thực hiện:
 - [TV3 - Ngô Nguyên Ngọc - 3120224100 - Nhóm trưởng]:
-  * Đăng nhập Giám thị (PBKDF2-HMAC qua Server), dò Server LAN (UDP Broadcast 8011)
+  - Đăng nhập Giám thị (PBKDF2-HMAC qua Server), dò Server LAN (UDP Broadcast 8011)
     hoặc nhập IP/Port thủ công, tự động đăng nhập lại & khôi phục MONITOR khi reconnect.
-  * Giám sát ca thi trực tiếp (MONITOR_DATA cập nhật mỗi 2s + đếm ngược mượt trên UI).
-  * Gia hạn giờ (EXTEND cho 1 thí sinh đang chọn hoặc cả ca thi, giới hạn MAX_EXTEND_SEC).
-  * Đình chỉ thi & thu bài (KICK kèm lý do, xác nhận trước khi thực hiện).
-  * Điều khiển ca thi (SESSION_CTRL: OPEN / WAIT / CLOSE), xem bảng điểm (RESULTS)
+- Giám sát ca thi trực tiếp (MONITOR_DATA cập nhật mỗi 2s + đếm ngược mượt trên UI).
+- Gia hạn giờ (EXTEND cho 1 thí sinh đang chọn hoặc cả ca thi, giới hạn MAX_EXTEND_SEC).
+- Đình chỉ thi & thu bài (KICK kèm lý do, xác nhận trước khi thực hiện).
+- Điều khiển ca thi (SESSION_CTRL: OPEN / WAIT / CLOSE), xem bảng điểm (RESULTS)
     và xuất báo cáo CSV trên Server (EXPORT).
-  * Nhật ký sự kiện trực tiếp (SESSION_REPLACED, LOGIN, SUBMITTED, TIMEOUT, KICK, EXTEND)
+- Nhật ký sự kiện trực tiếp (SESSION_REPLACED, LOGIN, SUBMITTED, TIMEOUT, KICK, EXTEND)
     và khung Chat phòng thi (CHAT_PUBLIC / CHAT_PRIVATE).
-  * Hỗ trợ cờ --selftest để kiểm thử tự động không cần cửa sổ đồ họa.
-  - [TV2 - Lê Minh Quân]:
-  * Tích hợp chức năng nhập ngân hàng câu hỏi từ file GIFT/CSV.
-  * Hỗ trợ tạo đề thi theo ma trận chương và mức độ câu hỏi.
+- Hỗ trợ cờ --selftest để kiểm thử tự động không cần cửa sổ đồ họa.
+- [TV2 - Lê Minh Quân]:
+- Tích hợp chức năng nhập ngân hàng câu hỏi từ file GIFT/CSV.
+- Hỗ trợ tạo đề thi theo ma trận chương và mức độ câu hỏi.
 
 Lệnh chạy giao diện:
     python supervisor_gui.py --host 127.0.0.1 --port 9011 --udp-port 8011
@@ -121,6 +121,8 @@ class SupervisorWindow:
         self.sessions: list[dict[str, Any]] = []
         self.active_session_id = ""
         self._matrix_dialog_target = ""
+        self._pending_create_exam_count = 0
+        self._pending_create_exam_session = ""
         self._manual_list_refresh = False
         self._manual_monitor_refresh = False
         self._bank_count = 0
@@ -927,7 +929,7 @@ class SupervisorWindow:
     def _open_create_session_dialog(self) -> None:
         win = tk.Toplevel(self.root)
         win.title("Tạo / Cập nhật ca thi")
-        win.geometry("460x360")
+        win.geometry("480x410")
         win.resizable(False, False)
         win.transient(self.root)
 
@@ -961,13 +963,17 @@ class SupervisorWindow:
             row=6, column=1, **pad
         )
 
+        tk.Label(win, text="Số câu hỏi cho ca (0 = chưa sinh đề):", font=("Segoe UI", 9, "bold")).grid(row=7, column=0, sticky="w", **pad)
+        v_question_count = tk.StringVar(value="0")
+        tk.Entry(win, textvariable=v_question_count, width=30).grid(row=7, column=1, **pad)
+
         v_lock_ip = tk.BooleanVar(value=False)
         tk.Checkbutton(
             win,
             text="Khóa 1 máy/IP (muốn đổi máy phải được giám thị duyệt)",
             variable=v_lock_ip,
             font=("Segoe UI", 9),
-        ).grid(row=7, column=0, columnspan=2, sticky="w", padx=10, pady=4)
+        ).grid(row=8, column=0, columnspan=2, sticky="w", padx=10, pady=4)
 
         def submit() -> None:
             sid = v_sid.get().strip()
@@ -983,6 +989,14 @@ class SupervisorWindow:
             if not sid or not title or not pwd or dur_sec <= 0:
                 messagebox.showerror("Thiếu thông tin", "Vui lòng nhập đầy đủ thông tin hợp lệ.", parent=win)
                 return
+            try:
+                requested_count = int(v_question_count.get().strip() or "0")
+            except ValueError:
+                messagebox.showerror("Sai số câu", "Số câu hỏi phải là số nguyên không âm.", parent=win)
+                return
+            if requested_count < 0:
+                messagebox.showerror("Sai số câu", "Số câu hỏi không được âm.", parent=win)
+                return
             payload: dict[str, Any] = {
                 "type": "CREATE_SESSION",
                 "cmd": "CREATE_SESSION",
@@ -997,6 +1011,8 @@ class SupervisorWindow:
                 payload["scheduled_start"] = sched_txt
             if self._send(payload):
                 self.active_session_id = sid
+                self._pending_create_exam_count = requested_count
+                self._pending_create_exam_session = sid
                 win.destroy()
 
         tk.Button(
@@ -1010,7 +1026,7 @@ class SupervisorWindow:
             pady=6,
             cursor="hand2",
             command=submit,
-        ).grid(row=8, column=0, columnspan=2, pady=12)
+        ).grid(row=9, column=0, columnspan=2, pady=12)
 
     def _cmd_import_questions(self) -> None:
         path_str = filedialog.askopenfilename(
@@ -1074,10 +1090,10 @@ class SupervisorWindow:
         top = tk.Frame(win, padx=12, pady=8)
         top.pack(fill="x")
         session_ids = [s["session_id"] for s in self.sessions] or [target_sid]
-        src_choices = ["BANK"] + [sid for sid in session_ids if sid != "BANK"]
+        src_choices = ["BANK"]
 
         tk.Label(top, text="Nguồn câu hỏi:", font=("Segoe UI", 9, "bold")).grid(row=0, column=0, sticky="w", pady=4)
-        v_src = tk.StringVar(value=src_default if src_default in src_choices else "BANK")
+        v_src = tk.StringVar(value="BANK")
         cbo_src = ttk.Combobox(top, textvariable=v_src, values=src_choices, state="readonly", width=16)
         cbo_src.grid(row=0, column=1, padx=6, pady=4, sticky="w")
 
@@ -1087,9 +1103,13 @@ class SupervisorWindow:
             row=0, column=3, padx=6, pady=4, sticky="w"
         )
 
-        tk.Label(top, text="Seed (tùy chọn):", font=("Segoe UI", 9, "bold")).grid(row=1, column=0, sticky="w", pady=4)
+        tk.Label(top, text="Số câu hỏi (0 = dùng ma trận):", font=("Segoe UI", 9, "bold")).grid(row=1, column=0, sticky="w", pady=4)
+        v_count = tk.StringVar(value="0")
+        tk.Entry(top, textvariable=v_count, width=18).grid(row=1, column=1, padx=6, pady=4, sticky="w")
+
+        tk.Label(top, text="Seed (tùy chọn):", font=("Segoe UI", 9, "bold")).grid(row=2, column=0, sticky="w", pady=4)
         v_seed = tk.StringVar()
-        tk.Entry(top, textvariable=v_seed, width=18).grid(row=1, column=1, padx=6, pady=4, sticky="w")
+        tk.Entry(top, textvariable=v_seed, width=18).grid(row=2, column=1, padx=6, pady=4, sticky="w")
 
         tk.Button(
             top,
@@ -1133,11 +1153,22 @@ class SupervisorWindow:
                 messagebox.showerror("JSON không hợp lệ", f"Lỗi cú pháp JSON ma trận: {exc}", parent=win)
                 return
             seed_str = v_seed.get().strip()
+            try:
+                requested_count = int(v_count.get().strip() or "0")
+            except ValueError:
+                messagebox.showerror("Sai số câu", "Số câu hỏi phải là số nguyên không âm.", parent=win)
+                return
+            if requested_count < 0:
+                messagebox.showerror("Sai số câu", "Số câu hỏi không được âm.", parent=win)
+                return
+            if requested_count > 0:
+                matrix = {"*": {"*": requested_count}}
+
             payload: dict[str, Any] = {
                 "type": "GENERATE_EXAM",
                 "cmd": "GENERATE_EXAM",
                 "session_id": v_dst.get().strip(),
-                "source_session_id": v_src.get().strip() or "BANK",
+                "source_session_id": v_src.get().strip() or target_sid,
                 "matrix": matrix,
             }
             if seed_str:
@@ -1447,7 +1478,7 @@ class SupervisorWindow:
             self.full_name = str(msg.get("full_name") or self.username)
             self.lbl_sup_info.config(text=f"Giám thị: {self.full_name} ({self.username})")
             self.lbl_conn_state.config(text="● Đã kết nối", fg="#4ADE80")
-            self._update_bank_count_label(msg.get("bank_count"))
+            self._update_bank_count_label(msg.get("bank_count", msg.get("question_count")))
             self._update_sessions_combo(msg.get("sessions") or [])
             self._show_screen(self.frame_dash)
             self._log_event(f"Đăng nhập giám thị '{self.username}' thành công.")
@@ -1532,8 +1563,24 @@ class SupervisorWindow:
 
         if mtype == "SESSION_CREATED":
             self._update_sessions_combo(msg.get("sessions") or [])
-            self._log_event(f"Đã tạo/cập nhật ca {msg.get('session_id')} ({msg.get('status')}).")
+            if "bank_count" in msg:
+                self._update_bank_count_label(msg.get("bank_count"))
+            created_sid = str(msg.get("session_id") or "")
+            self._log_event(
+                f"Đã tạo/cập nhật ca {created_sid} ({msg.get('status')}); Kho (BANK): {self._bank_count} câu."
+            )
+            self._send({"type": "QUESTION_SUMMARY", "cmd": "QUESTION_SUMMARY", "session_id": created_sid})
+            self._send({"type": "QUESTION_SUMMARY", "cmd": "QUESTION_SUMMARY", "session_id": "BANK"})
             self._cmd_monitor()
+            if self._bank_count == 0 and messagebox.askyesno(
+                "Nạp ngân hàng câu hỏi mới",
+                f"Đã tạo ca {created_sid} và giải phóng Kho (BANK) về 0 câu.\n"
+                "Bạn có muốn chọn tệp (.gift / .csv) để nhập ngân hàng câu hỏi ngay không?",
+            ):
+                self._cmd_import_questions()
+            else:
+                self._pending_create_exam_count = 0
+                self._pending_create_exam_session = ""
             return
 
         if mtype == "QUESTIONS_IMPORTED":
@@ -1554,21 +1601,33 @@ class SupervisorWindow:
             if warnings_list:
                 detail += f"\n\nĐã bỏ qua {skipped_n} câu không hỗ trợ:\n• " + "\n• ".join(str(w) for w in warnings_list[:5])
             messagebox.showinfo("Nhập câu hỏi thành công", detail)
+            if self._pending_create_exam_count > 0 and self._pending_create_exam_session:
+                target_sid = self._pending_create_exam_session
+                req_cnt = self._pending_create_exam_count
+                self._pending_create_exam_count = 0
+                self._pending_create_exam_session = ""
+                self._send({
+                    "type": "GENERATE_EXAM",
+                    "cmd": "GENERATE_EXAM",
+                    "session_id": target_sid,
+                    "source_session_id": "BANK",
+                    "matrix": {"*": {"*": req_cnt}},
+                })
             return
 
         if mtype == "QUESTION_SUMMARY_DATA":
             sid_sum = str(msg.get("session_id") or "")
-            if sid_sum == "BANK" and self._matrix_dialog_target == "":
+            if sid_sum == "BANK":
                 self._update_bank_count_label(msg.get("question_count"))
+                if self._matrix_dialog_target:
+                    self._show_generate_matrix_popup(msg)
                 return
-            if sid_sum and sid_sum != "BANK":
+            if sid_sum:
                 for item in self.sessions:
                     if item.get("session_id") == sid_sum:
                         item["question_count"] = int(msg.get("question_count") or 0)
                 if sid_sum == self.active_session_id:
                     self._update_session_status_label()
-            if self._matrix_dialog_target:
-                self._show_generate_matrix_popup(msg)
             return
 
         if mtype == "SWITCH_ALLOWED":
@@ -1726,6 +1785,8 @@ def run_supervisor_selftest() -> int:
     assert format_mmss(3661) == "01:01:01"
     print("[SELFTEST] Supervisor GUI + TV3 backend OK!")
     return 0
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="LTM17 - Giao diện Giám thị (TV3 - Ngô Nguyên Ngọc)")
     parser.add_argument("--host", default=DEFAULT_CLIENT_HOST, help="Địa chỉ Server (mặc định 127.0.0.1)")
