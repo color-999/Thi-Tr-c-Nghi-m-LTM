@@ -622,7 +622,7 @@ class TestLTM17ProtocolAndNetwork(unittest.TestCase):
 
         err = c2.recv_until({"ERROR"})
         self.assertEqual(err["code"], ERR_EXAM_STATE)
-        self.assertIn("?ang c? trong ph?ng thi", err["message"])
+        self.assertIn("đang có trong phòng thi", err["message"])
 
         # May thu nhat van hoat dong, khong bi thay the.
         c1.send({"type": "PING", "seq": 11})
