@@ -559,7 +559,7 @@ class ExamServer:
                     "T\u1eeb ch\u1ed1i \u0111\u0103ng nh\u1eadp tr\u00f9ng \u0111ang ho\u1ea1t \u0111\u1ed9ng: %s/%s t\u1eeb %s",
                     session_id, mssv, conn.ip,
                 )
-
+                return
         if session_status != "RUNNING":
             existing_attempt = self.db.find_attempt(session_id, mssv)
 
